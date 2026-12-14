@@ -1,0 +1,21 @@
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# web (Next.js)
+web/node_modules/
+web/.next/
+web/out/
+
+# agent (Python)
+agent/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
