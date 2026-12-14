@@ -1,0 +1,121 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Check } from "lucide-react";
+
+const STEPS = [
+  { href: "/", label: "알림" },
+  { href: "/investigate", label: "조사" },
+  { href: "/analysis", label: "원인 분석" },
+  { href: "/approval", label: "승인" },
+  { href: "/recovery", label: "복구 확인" },
+  { href: "/report", label: "보고서" },
+];
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const inHistory = pathname.startsWith("/history");
+  const current = STEPS.findIndex((s) =>
+    s.href === "/" ? pathname === "/" : pathname.startsWith(s.href),
+  );
+
+  return (
+    <>
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-[1180px] items-center justify-between px-8">
+          <div className="flex items-center gap-3">
+            <span className="grid h-6 w-6 place-items-center rounded bg-slate-900 text-[11px] font-bold text-white">
+              E
+            </span>
+            <span className="text-[15px] font-semibold tracking-tight">
+              오류 대응 에이전트
+            </span>
+            <span className="rounded border border-slate-300 px-1.5 py-0.5 text-[11px] text-slate-500">
+              데모 · 가짜 데이터
+            </span>
+          </div>
+          <div className="flex items-center gap-7 text-[13px]">
+            <nav className="flex gap-6">
+              <Link
+                href="/"
+                className={`py-[18px] transition-colors ${
+                  inHistory
+                    ? "text-slate-500 hover:text-slate-900"
+                    : "border-b-2 border-slate-900 font-semibold"
+                }`}
+              >
+                장애 처리
+              </Link>
+              <Link
+                href="/history"
+                className={`py-[18px] transition-colors ${
+                  inHistory
+                    ? "border-b-2 border-slate-900 font-semibold"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                과거 장애 기록
+              </Link>
+            </nav>
+            <span className="text-slate-500">승인 담당 · [온콜 담당자]</span>
+          </div>
+        </div>
+        {!inHistory && (
+          <div className="border-t border-slate-100">
+            <ol className="mx-auto flex max-w-[1180px] items-center overflow-x-auto px-8 py-3">
+              {STEPS.map((s, i) => {
+                const done = current > i;
+                const active = current === i;
+                return (
+                  <li
+                    key={s.href}
+                    className="flex flex-1 items-center last:flex-none"
+                  >
+                    <Link
+                      href={s.href}
+                      className="group flex items-center gap-2 whitespace-nowrap"
+                    >
+                      <span
+                        className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-semibold transition-colors ${
+                          active
+                            ? "bg-slate-900 text-white"
+                            : done
+                              ? "border border-slate-900 text-slate-900"
+                              : "border border-slate-300 text-slate-400 group-hover:border-slate-500"
+                        }`}
+                      >
+                        {done ? <Check size={11} strokeWidth={3} /> : i + 1}
+                      </span>
+                      <span
+                        className={`text-[13px] ${
+                          active
+                            ? "font-semibold text-slate-900"
+                            : done
+                              ? "text-slate-700"
+                              : "text-slate-400"
+                        }`}
+                      >
+                        {s.label}
+                      </span>
+                    </Link>
+                    {i < STEPS.length - 1 && (
+                      <span
+                        className={`mx-3 h-px min-w-6 flex-1 ${
+                          done ? "bg-slate-900" : "bg-slate-200"
+                        }`}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        )}
+      </header>
+      <main className="mx-auto w-full max-w-[1180px] flex-1 px-8 py-10">
+        {children}
+      </main>
+    </>
+  );
+}
