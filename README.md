@@ -126,6 +126,7 @@ cd agent
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp ../.env.example ../.env   # 키 입력
+uvicorn main:app --reload    # http://localhost:8000/docs
 ```
 
 ## 10. 협업 규칙
