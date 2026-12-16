@@ -1,82 +1,124 @@
-# 에이전트 이벤트 스키마 (초안)
+# 화면과 에이전트가 주고받는 데이터
 
-UI(`web/`)와 에이전트(`agent/`)가 주고받는 이벤트 형식입니다. UI는 먼저 mock 데이터로 이 이벤트를 재생하고, 나중에 에이전트의 SSE 스트림으로 바꿉니다.
-형식을 바꿀 때는 `web/` 과 `agent/` 를 같은 PR에서 함께 고칩니다.
+화면(`web/`)과 에이전트(`agent/`)가 함께 쓰는 약속입니다. 실제 정의는 [`agent/schemas.py`](../agent/schemas.py)에 있고, 칸마다 자세한 모양은 서버의 `/docs` 화면에서 볼 수 있습니다.
+모양을 바꿀 때는 `web/` 과 `agent/` 를 같은 PR에서 함께 고칩니다.
 
-> 초안입니다. 개발하면서 바뀔 수 있습니다.
+> 지금 서버는 진짜 AI 대신 **가짜 조사**(`agent/fake.py`)를 보냅니다. 수치는 모두 예시입니다.
 
-## 공통
+## 창구 3개
 
-```json
-{ "type": "<이벤트 이름>", "incident_id": "INC-001", "at": "02:13:05", "...": "이벤트별 필드" }
+| 창구 | 하는 일 | 보내는 것 |
+|---|---|---|
+| `POST /investigations` | 조사 시작 | `{}` 또는 `{"alert": {...}}` |
+| `GET /investigations/{id}/events` | 진행 상황 받기 (SSE) | 없음 |
+| `POST /investigations/{id}/approval` | 승인, 반려 | `{"round": 1, "decision": "approved", "reason": ""}` |
+
+- `decision` 은 `approved` 또는 `rejected` 입니다.
+- 기다리는 승인 요청이 없거나 `round` 가 다르면 409를 돌려줍니다. 같은 버튼을 두 번 눌러도 한 번만 처리됩니다.
+- `{"fake": "uncertain"}` 으로 시작하면 "원인 불확실" 로 끝나는 조사를 볼 수 있습니다.
+
+```ts
+const API = "https://agent-api.sunghoyaaa.com"; // 로컬은 http://localhost:8000
+const { incident_id, events_url } = await fetch(`${API}/investigations`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: "{}",
+}).then((r) => r.json());
+
+const stream = new EventSource(API + events_url);
+stream.onmessage = (m) => {
+  const event = JSON.parse(m.data);
+  if (event.type === "finished") stream.close();
+};
 ```
 
-## 흐름과 이벤트
+연결이 끊기면 브라우저가 알아서 다시 붙고, 서버는 못 받은 이벤트부터 이어서 보냅니다. 화면을 새로 열면 처음부터 다시 보냅니다.
 
-| 단계 | 이벤트 | 설명 |
+## 이벤트
+
+모든 이벤트에 `type`, `seq`(1부터 차례로), `incident_id`, `at`(시간대가 붙은 시각)이 있습니다.
+
+| 단계 | `type` | 담긴 것 |
 |---|---|---|
-| ① 알림 | `alert_received` | 웹훅으로 알림 도착 |
-| ② Router | `router_decision` | 분류 LLM이 심각도·담당·범위를 정함 |
-| ② 조사 | `agent_started` / `tool_call` / `tool_result` / `agent_done` | 담당별 ReAct 반복 |
-| ② 추가 확인 | `extra_check_started` | 범위 밖 원인 추가 조사 |
-| ③ 분석 | `analysis_done` / `retry_requested` / `cause_uncertain` | 원인 확정, 재조사(최대 2회), 원인 불확실 |
-| ④ 승인 | `approval_requested` / `approval_decided` | LangGraph `interrupt` 에서 멈춤 |
-| ⑤ 복구 확인 | `recovery_checked` | 복구 후 데이터로 지표 재확인 |
-| ⑥ 보고서 | `report_ready` | 초안 완성, 사람이 확정 |
+| ① 알림 | `alert_received` | `alert` |
+| ② 조사 | `router_decision` | 심각도, 담당, 조사 범위, 비슷한 과거 장애 |
+| | `agent_started` | 담당, `round` (0 = 첫 조사, 1~2 = 재조사) |
+| | `tool_call` → `tool_result` | 생각, 도구, 결과 기록. `call_id` 가 같은 것끼리 짝 |
+| | `extra_check_started` → `extra_check_done` | 추가 확인. `check_id` 가 같은 것끼리 짝 |
+| | `agent_done` | `report` (아래 "담당 AI의 보고") |
+| ③ 분석 | `retry_requested` | 재조사할 담당과 질문. 최대 2번 |
+| | `analysis_done` | `diagnosis` (아래 "지휘관의 결과") |
+| | `cause_uncertain` | 원인 후보와 재조사 기록 |
+| ④ 승인 | `approval_requested` | `round`, `plan`. 여기서 사람을 기다림 |
+| | `approval_decided` | 승인 또는 반려, 사유 |
+| ⑤ 복구 확인 | `recovery_checked` | 실행 기록, 지표 전후 비교 |
+| ⑥ 보고서 | `report_ready` | `report` |
+| 끝 | `finished` | `outcome` |
 
-## Router
+`outcome` 은 `recovered`(복구됨), `manual`(두 번 반려되어 수동 대응), `uncertain`(원인 불확실), `failed`(조사 중 오류) 중 하나입니다.
 
-Router는 **도구를 쓰지 않는 분류 LLM**입니다. 조사는 하지 않고 "누구에게 보낼지, 어디까지 볼지"만 정합니다. 출력은 구조화된 JSON 하나입니다.
+세 담당은 동시에 움직이므로 이벤트가 섞여서 옵니다. `agent` 로 나눠서 보여 줍니다.
+
+## 담당 AI의 보고
+
+B, C, D가 만드는 담당 AI는 모두 이 모양으로 보고합니다. (`AgentReport`)
 
 ```json
 {
-  "type": "router_decision",
-  "incident_id": "INC-001",
-  "at": "02:13:08",
-  "input_summary": "주문 API 5xx 급증 (HTTP 5xx 비율 > 5%)",
-  "similar_incident_ids": ["past-001", "past-002"],
-  "thought": "5xx 비율이 기준을 넘었고 주문 경로라 사용자 영향이 크다. ...",
-  "severity": "P1",
-  "route": "investigate",
-  "agents": ["app", "db", "infra"],
-  "scope": {
-    "from": "01:43",
-    "to": "02:13",
-    "targets": ["주문 API", "db-1", "결제 API"]
-  }
+  "agent": "dependency",
+  "conclusion": "14:05부터 payment 실패율이 51%로 올랐다",
+  "suspects": [
+    { "cause": "payment 자체 오류", "confidence": "high",
+      "evidence_ids": ["metric-payment-err-1405", "log-payment-1405-03"] }
+  ],
+  "ruled_out": [
+    { "cause": "Kafka 밀림", "reason": "쌓인 주문이 평소 범위다",
+      "evidence_ids": ["metric-kafka-lag-1407"] }
+  ],
+  "unknowns": []
 }
 ```
 
-| 필드 | 값 |
+- `agent` 는 `service`, `dependency`, `infra` 중 하나입니다.
+- `confidence` 는 `high`, `medium`, `low` 입니다. 고르는 기준은 [`common.md`](../agent/prompts/common.md)에 있습니다.
+- `suspects` 와 `ruled_out` 에는 근거가 하나 이상 있어야 합니다. 근거가 없으면 `unknowns` 에 씁니다.
+
+## 조회 기록
+
+C가 만드는 도구는 결과를 이 모양으로 돌려줍니다. (`Record`)
+
+```json
+{
+  "id": "metric-payment-err-1405",
+  "source": "prometheus",
+  "at": "2026-12-17T14:05:00+09:00",
+  "summary": "payment 실패율 0% → 51%",
+  "raw": { "service": "payment", "metric": "error_rate_pct", "value": 51.0 }
+}
+```
+
+- 근거는 항상 기록의 `id` 로 가리킵니다. 화면은 앞서 받은 `records` 에서 같은 `id` 를 찾아 보여 줍니다.
+- 같은 기록은 다시 조회해도 `id` 가 같아야 합니다.
+
+## 지휘관의 결과
+
+`analysis_done` 의 `diagnosis` 입니다.
+
+| 칸 | 내용 |
 |---|---|
-| `severity` | `P1` ~ `P4` |
-| `route` | `investigate` (조사 시작) / `memo_only` (기록·메모만, P3·P4) |
-| `agents` | `app`, `db`, `infra` 중 선택 |
+| `cause` | 원인 한 문장 |
+| `target` | 원인이 된 프로그램 이름. 채점기가 정답과 비교 |
+| `confidence`, `evidence_ids` | 확신 정도와 근거 |
+| `chain` | 원인에서 증상까지 이어지는 순서 |
+| `timeline` | 시간순 정리. `role` 은 `cause`, `symptom`, `unrelated`, `action` |
+| `ruled_out` | 아니었던 원인과 이유. `found_by` 는 담당 이름 또는 `extra`(추가 확인) |
+| `checks` | 결론 검토 항목과 통과 여부 |
 
-규칙
-- **P1·P2는 항상 세 담당 모두 조사**합니다. 코드에서 강제하고, Router가 담당을 빼면 보정합니다. 담당을 줄이는 판단은 P3·P4에서만 허용합니다.
-- Router가 놓친 영역은 Supervisor가 "추가 확인"(`extra_check_started`)으로 보완합니다.
-- Router 출력은 스키마로 검증하고, 형식이 틀리면 한 번 재시도한 뒤 P1로 간주해 세 담당 모두 조사합니다.
+## 지금 화면에서 바꿀 이름
 
-## 담당 에이전트 (ReAct)
-
-```json
-{ "type": "tool_call", "agent": "db", "thought": "디스크부터 본다",
-  "tool": "get_metrics", "args": { "host": "db-1", "metric": "disk" } }
-
-{ "type": "tool_result", "agent": "db", "record_id": "metric-db1-0210",
-  "summary": "02:10 디스크 99.8%" }
-```
-
-- 근거는 반드시 실제 **기록 ID**(`record_id`)로 남깁니다. 존재하지 않는 ID는 코드로 걸러냅니다.
-- 담당별 도구 호출은 최대 5번입니다.
-
-## 승인
-
-```json
-{ "type": "approval_requested", "round": 1, "plan": { "title": "...", "effect": "...", "risk": "...", "undo": "..." } }
-{ "type": "approval_decided", "round": 1, "decision": "approved | rejected", "reason": "..." }
-```
-
-- 반려하면 대안을 한 번만 내고(`round: 2`), 또 반려하면 수동 대응으로 기록합니다.
-- 승인 없이는 복구 조치를 실행하지 않습니다.
+| 지금 화면 | 바뀐 값 |
+|---|---|
+| `App` | `service` (서비스 담당) |
+| `DB` | `dependency` (의존성 담당: 결제, Kafka, DB, 캐시) |
+| `Infra` | `infra` (인프라 담당) |
+| `추가 확인` | `extra` |
