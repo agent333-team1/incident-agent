@@ -129,6 +129,16 @@ cp ../.env.example ../.env   # 키 입력
 uvicorn main:app --reload    # http://localhost:8000/docs
 ```
 
+### 에이전트 서버 배포
+
+`main` 에 머지하면 자동으로 배포됩니다. 주소: https://agent-api.sunghoyaaa.com/health
+
+1. GitHub Actions가 이미지를 만들고 `/health` 응답을 확인합니다. (`agent-test`)
+2. 통과하면 서버가 1분 안에 새 코드를 가져가서 켭니다. 켜지지 않으면 이전 버전으로 되돌립니다.
+3. 새 버전이 켜졌는지 GitHub Actions에서 확인합니다. (`agent-deploy`)
+
+`/health` 의 `version` 은 `git rev-parse HEAD:agent` 의 앞 12자리입니다. `agent/` 가 바뀌지 않으면 배포하지 않습니다.
+
 ## 10. 협업 규칙
 
 - `main` 에 바로 푸시하지 않고 브랜치 → PR → 리뷰 후 머지합니다.
