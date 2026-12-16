@@ -1,0 +1,57 @@
+name: agent
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 서버는 이 작업(agent-test)이 성공한 main 커밋만 배포한다. 이름을 바꾸면 배포가 멈춘다.
+  test:
+    name: agent-test
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: 이미지 빌드
+        run: docker build --build-arg APP_VERSION=ci -t agent:ci agent
+      - name: 켜서 /health 확인
+        run: |
+          docker run -d --name agent -p 8000:8000 agent:ci
+          for _ in $(seq 1 20); do
+            curl -fsS http://localhost:8000/health && exit 0
+            sleep 1
+          done
+          docker logs agent
+          exit 1
+
+  # 서버가 새 버전을 가져가서 켤 때까지 기다린다. 배포 자체는 서버가 한다.
+  deploy:
+    name: agent-deploy
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: 배포 확인
+        env:
+          URL: https://agent-api.sunghoyaaa.com/health
+        run: |
+          want=$(git rev-parse HEAD:agent | cut -c1-12)
+          echo "기다리는 버전: $want"
+          for _ in $(seq 1 48); do
+            got=$(curl -fsS --max-time 5 "$URL" | jq -r .version) || got="응답 없음"
+            echo "현재 버전: $got"
+            [ "$got" = "$want" ] && exit 0
+            sleep 10
+          done
+          echo "::error::8분 안에 새 버전이 켜지지 않았습니다. 서버의 배포 기록을 확인하세요."
+          exit 1
