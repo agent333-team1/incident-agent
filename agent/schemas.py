@@ -185,7 +185,7 @@ class Alert(Model):
 
 class Event(Model):
     seq: int = 0  # 보낼 때 서버가 채운다
-    incident_id: str = ""
+    run_id: str = ""
     at: datetime
 
 
@@ -331,8 +331,8 @@ class StartRequest(Model):
 
 
 class StartResponse(Model):
-    incident_id: str
-    events_url: str
+    run_id: str
+    status_url: str
 
 
 class ApprovalRequest(Model):

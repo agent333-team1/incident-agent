@@ -9,9 +9,9 @@
 
 | 창구 | 하는 일 | 보내는 것 |
 |---|---|---|
-| `POST /investigations` | 조사 시작 | `{}` 또는 `{"alert": {...}}` |
-| `GET /investigations/{id}/events` | 진행 상황 받기 (SSE) | 없음 |
-| `POST /investigations/{id}/approval` | 승인, 반려 | `{"round": 1, "decision": "approved", "reason": ""}` |
+| `POST /investigate` | 조사 시작 | `{}` 또는 `{"alert": {...}}` |
+| `GET /status/{run_id}` | 진행 상황 받기 (SSE) | 없음 |
+| `POST /approve/{run_id}` | 승인, 반려 | `{"round": 1, "decision": "approved", "reason": ""}` |
 
 - `decision` 은 `approved` 또는 `rejected` 입니다.
 - 기다리는 승인 요청이 없거나 `round` 가 다르면 409를 돌려줍니다. 같은 버튼을 두 번 눌러도 한 번만 처리됩니다.
@@ -19,13 +19,13 @@
 
 ```ts
 const API = "https://agent-api.sunghoyaaa.com"; // 로컬은 http://localhost:8000
-const { incident_id, events_url } = await fetch(`${API}/investigations`, {
+const { run_id, status_url } = await fetch(`${API}/investigate`, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: "{}",
 }).then((r) => r.json());
 
-const stream = new EventSource(API + events_url);
+const stream = new EventSource(API + status_url);
 stream.onmessage = (m) => {
   const event = JSON.parse(m.data);
   if (event.type === "finished") stream.close();
@@ -36,7 +36,7 @@ stream.onmessage = (m) => {
 
 ## 이벤트
 
-모든 이벤트에 `type`, `seq`(1부터 차례로), `incident_id`, `at`(시간대가 붙은 시각)이 있습니다.
+모든 이벤트에 `type`, `seq`(1부터 차례로), `run_id`, `at`(시간대가 붙은 시각)이 있습니다.
 
 | 단계 | `type` | 담긴 것 |
 |---|---|---|

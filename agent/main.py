@@ -27,8 +27,8 @@ numbers = count(1)
 
 
 class Investigation:
-    def __init__(self, incident_id: str, request: s.StartRequest):
-        self.id = incident_id
+    def __init__(self, run_id: str, request: s.StartRequest):
+        self.id = run_id
         self.events: list[s.Event] = []
         self.finished = False
         self.changed = asyncio.Condition()
@@ -36,7 +36,7 @@ class Investigation:
         self.task = asyncio.create_task(self.run(request))
 
     async def add(self, event: s.Event) -> None:
-        event.seq, event.incident_id = len(self.events) + 1, self.id
+        event.seq, event.run_id = len(self.events) + 1, self.id
         async with self.changed:
             self.events.append(event)
             self.finished = isinstance(event, s.Finished)
@@ -68,10 +68,10 @@ class Investigation:
                 yield ": 연결 유지\n\n"
 
 
-def find(incident_id: str) -> Investigation:
-    if incident_id not in investigations:
+def find(run_id: str) -> Investigation:
+    if run_id not in investigations:
         raise HTTPException(404, "없는 조사 번호입니다")
-    return investigations[incident_id]
+    return investigations[run_id]
 
 
 @app.get("/health")
@@ -79,24 +79,24 @@ def health() -> dict[str, str]:
     return {"status": "ok", "version": os.getenv("APP_VERSION", "local")}
 
 
-@app.post("/investigations", status_code=201)
+@app.post("/investigate", status_code=201)
 async def start(request: s.StartRequest) -> s.StartResponse:
     """조사를 시작한다."""
-    incident_id = f"INC-{next(numbers):03d}"
-    investigations[incident_id] = Investigation(incident_id, request)
+    run_id = f"run-{next(numbers):03d}"
+    investigations[run_id] = Investigation(run_id, request)
     while len(investigations) > MAX_KEPT:
         investigations.pop(next(iter(investigations))).task.cancel()
-    return s.StartResponse(incident_id=incident_id, events_url=f"/investigations/{incident_id}/events")
+    return s.StartResponse(run_id=run_id, status_url=f"/status/{run_id}")
 
 
 @app.get(
-    "/investigations/{incident_id}/events",
+    "/status/{run_id}",
     response_class=StreamingResponse,
     responses={200: {"model": s.AnyEvent, "description": "이벤트를 하나씩 보내는 SSE"}, 204: {"description": "더 보낼 이벤트 없음"}},
 )
-async def events(incident_id: str, last_event_id: int = Header(default=0, ge=0)) -> Response:
+async def status(run_id: str, last_event_id: int = Header(default=0, ge=0)) -> Response:
     """진행 상황을 처음부터 실시간으로 보낸다. 끊겼다 다시 붙으면 못 받은 것부터 보낸다."""
-    found = find(incident_id)
+    found = find(run_id)
     if found.finished and last_event_id >= len(found.events):
         return Response(status_code=204)  # 브라우저가 다시 연결하지 않게 한다
     return StreamingResponse(
@@ -106,10 +106,10 @@ async def events(incident_id: str, last_event_id: int = Header(default=0, ge=0))
     )
 
 
-@app.post("/investigations/{incident_id}/approval", status_code=202)
-async def approve(incident_id: str, request: s.ApprovalRequest) -> dict[str, str]:
+@app.post("/approve/{run_id}", status_code=202)
+async def approve(run_id: str, request: s.ApprovalRequest) -> dict[str, str]:
     """복구안을 승인하거나 반려한다."""
-    found = find(incident_id)
+    found = find(run_id)
     if not found.waiting or found.waiting[1].done() or found.waiting[0] != request.round:
         raise HTTPException(409, "지금 기다리는 승인 요청이 아닙니다")
     found.waiting[1].set_result(request)
