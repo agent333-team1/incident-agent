@@ -1,29 +1,36 @@
-"""[임시 파일] 화면 연결 테스트용 가짜 조사. 진짜 AI 를 붙이면 삭제한다.
+"""[임시 파일] LangGraph 각 단계가 쓰는 가짜 내용. 진짜 AI 로 바꾼 단계부터 여기서 지운다.
 
-- 하는 일: 미리 써 둔 조사 과정을 차례로 보낸다. 쇼핑몰에 연결하지 않고 AI 도 부르지 않는다.
+- 하는 일: graph.py 의 단계(분류, 담당 3명, 지휘관, 재조사, 복구안)가 보낼 이벤트를 미리 써 둔 것이다.
+  쇼핑몰에 연결하지 않고 AI 도 부르지 않는다.
 - 쓰는 이유: AI 가 완성되기 전에 화면(D)과 창구(A)를 먼저 연결해 보기 위해서다.
 - 진짜 장애와 관계없다: 장애를 내고 녹화하고 정답지를 쓰는 일은 B 담당이다.
   여기 나오는 결제 실패와 수치는 모두 지어낸 예시이므로 조사나 채점에 쓰지 않는다.
-- 삭제할 때: main.py 의 fake.run 을 LangGraph 실행으로 바꾸고,
-  schemas.py 의 StartRequest.fake 도 함께 지운다.
+- 다 지울 때: graph.py 에서 fake 를 부르는 곳이 없어지면 이 파일과
+  schemas.py 의 StartRequest.fake 를 함께 지운다.
 """
 
 import asyncio
 import os
-from collections.abc import AsyncIterator, Awaitable, Callable
+import time
 from datetime import datetime, timedelta
 
 import schemas as s
 
 DELAY = float(os.getenv("FAKE_DELAY", "0.9"))  # 이벤트 사이 간격(초)
+MINUTE = DELAY * 10  # 이야기 속 1분을 실제 몇 초로 보여 줄지
 BASE = datetime.fromisoformat("2026-12-17T14:07:00+09:00")  # 알림이 온 시각
-WaitApproval = Callable[[int], Awaitable[s.ApprovalRequest]]
 
 ALERT = s.Alert(source="prometheus", service="checkout", rule="주문 실패율 > 5%", value="18.6%", fired_at=BASE)
 
 
 def t(minutes: float) -> datetime:
     return BASE + timedelta(minutes=minutes)
+
+
+async def pace(started: float, event: s.Event) -> None:
+    """이야기 속 시각에 맞춰 기다린다. 동시에 움직이는 담당들의 이벤트가 시간 순서대로 나간다."""
+    wait = started + (event.at - BASE).total_seconds() / 60 * MINUTE - time.monotonic()
+    await asyncio.sleep(max(wait, 0))
 
 
 def rec(id: str, source: str, at: float, summary: str, **raw) -> s.Record:
@@ -45,39 +52,22 @@ TRAFFIC = rec("metric-traffic-1407", "prometheus", 0, "요청량 평소 범위",
 
 def step(agent, n, at, thought, tool, args, summary, records, chart=None):
     call_id = f"{agent}-{n}"
-    return (
+    return [
         s.ToolCall(at=t(at), agent=agent, call_id=call_id, thought=thought, tool=tool, args=args),
         s.ToolResult(at=t(at + 0.1), agent=agent, call_id=call_id, summary=summary, records=records, chart=chart),
-    )
+    ]
 
 
-def investigation(alert: s.Alert, found: bool) -> list[s.Event]:
-    svc = step("service", 1, 0.2, "어느 단계에서 주문이 실패하는지 먼저 본다", "get_traces",
-               {"service": "checkout", "status": "error"}, ERR.summary, [ERR],
-               s.RatioChart(parts=[s.RatioPart(label="payment 호출 실패", pct=100)]))
-    kafka = step("dependency", 1, 0.2, "주문 전달이 밀렸는지 본다", "get_metrics",
-                 {"target": "kafka", "metric": "consumer_lag"}, KAFKA.summary, [KAFKA],
-                 s.SparkChart(label="쌓인 주문", points=[1, 0, 2, 3, 1, 2, 0, 2]))
-    pay = step("dependency", 2, 0.6, "주문이 쓰는 결제의 실패율을 본다", "get_metrics",
-               {"target": "payment", "metric": "error_rate"},
-               PAY.summary if found else "14:00~14:07 구간 기록 없음", [PAY] if found else [],
-               s.SparkChart(label="payment 실패율(%)", points=[0, 0, 0, 0, 22, 48, 51, 51]) if found else None)
-    log = step("dependency", 3, 1.0, "실패 이유가 로그에 남았는지 본다", "get_logs",
-               {"service": "payment", "severity": "ERROR"},
-               PAYLOG.summary if found else "payment 로그가 비어 있음", [PAYLOG] if found else [],
-               s.LogChart(lines=["14:05:06 ERROR charge failed", "14:05:07 ERROR charge failed"]) if found else None)
-    pod = step("infra", 1, 0.2, "최근 재시작한 프로그램이 있는지 본다", "get_pod_events",
-               {"namespace": "otel-demo"}, POD.summary, [POD])
-    cpu = step("infra", 2, 0.6, "서버 자원이 부족한지 본다", "get_metrics",
-               {"target": "node", "metric": "cpu,memory"}, CPU.summary, [CPU],
-               s.GaugeChart(label="메모리", value=41, warn=85))
+def done(at, agent, conclusion, suspects=(), ruled_out=(), unknowns=()):
+    return s.AgentDone(at=t(at), report=s.AgentReport(
+        agent=agent, conclusion=conclusion, suspects=list(suspects), ruled_out=list(ruled_out), unknowns=list(unknowns)))
 
-    def done(at, agent, conclusion, suspects=(), ruled_out=(), unknowns=()):
-        return s.AgentDone(at=t(at), report=s.AgentReport(
-            agent=agent, conclusion=conclusion, suspects=list(suspects),
-            ruled_out=list(ruled_out), unknowns=list(unknowns)))
 
-    events: list[s.Event] = [
+# ---- 분류 ----
+
+
+def router(alert: s.Alert) -> list[s.Event]:
+    return [
         s.AlertReceived(at=t(0), alert=alert),
         s.RouterDecision(
             at=t(0.1), severity="P1", route="investigate", agents=["service", "dependency", "infra"],
@@ -86,29 +76,95 @@ def investigation(alert: s.Alert, found: bool) -> list[s.Event]:
             similar_incidents=[s.PastIncident(
                 id="past-001", title="결제 응답 지연", symptom="주문 시간 급증", cause="결제 회사 쪽 지연",
                 fix="우회 경로로 전환")]),
-        *(s.AgentStarted(at=t(0.15), agent=a) for a in ("service", "dependency", "infra")),
-        svc[0], kafka[0], pod[0], svc[1], pod[1], kafka[1],
-        s.ExtraCheckStarted(at=t(0.5), check_id="traffic", title="트래픽 급증"),
-        pay[0], cpu[0], cpu[1], pay[1], log[0],
-        s.ExtraCheckDone(at=t(0.9), check_id="traffic", summary=TRAFFIC.summary, records=[TRAFFIC]),
-        done(1.0, "service", "주문 실패는 모두 payment 호출에서 난다",
-             [s.Suspect(cause="payment가 결제 요청을 실패시킴", confidence="medium", evidence_ids=[ERR.id])],
-             unknowns=["payment 안에서 실패하는 이유"]),
-        log[1],
-        done(1.2, "infra", "서버 자원은 충분하고, 재시작은 주문과 관련이 없다",
-             ruled_out=[s.RuledOut(cause="서버 자원 부족", reason="CPU와 메모리 모두 여유가 있다", evidence_ids=[CPU.id])]),
     ]
-    if found:
-        events.append(done(1.3, "dependency", "14:05부터 payment 실패율이 51%로 올랐다",
-                           [s.Suspect(cause="payment 자체 오류", confidence="high", evidence_ids=[PAY.id, PAYLOG.id])],
-                           [s.RuledOut(cause="Kafka 밀림", reason="쌓인 주문이 평소 범위다", evidence_ids=[KAFKA.id])]))
-    else:
-        events.append(done(1.3, "dependency", "payment 기록이 비어 있어 확인하지 못했다",
-                           ruled_out=[s.RuledOut(cause="Kafka 밀림", reason="쌓인 주문이 평소 범위다",
-                                                 evidence_ids=[KAFKA.id])],
-                           unknowns=["14:00~14:07 payment 실패율", "payment 로그"]))
-    return sorted(events, key=lambda e: e.at)  # 세 담당이 동시에 움직이는 것처럼 섞는다
 
+
+# ---- 담당 3명과 추가 확인 ----
+
+
+def agent(name: s.AgentName, found: bool) -> list[s.Event]:
+    """담당 한 명이 조사하며 보내는 이벤트. 마지막은 항상 AgentDone 이다."""
+    events: list[s.Event] = [s.AgentStarted(at=t(0.15), agent=name)]
+    if name == "service":
+        events += step("service", 1, 0.2, "어느 단계에서 주문이 실패하는지 먼저 본다", "get_traces",
+                       {"service": "checkout", "status": "error"}, ERR.summary, [ERR],
+                       s.RatioChart(parts=[s.RatioPart(label="payment 호출 실패", pct=100)]))
+        events.append(done(1.0, "service", "주문 실패는 모두 payment 호출에서 난다",
+                           [s.Suspect(cause="payment가 결제 요청을 실패시킴", confidence="medium",
+                                      evidence_ids=[ERR.id])],
+                           unknowns=["payment 안에서 실패하는 이유"]))
+    elif name == "dependency":
+        events += step("dependency", 1, 0.2, "주문 전달이 밀렸는지 본다", "get_metrics",
+                       {"target": "kafka", "metric": "consumer_lag"}, KAFKA.summary, [KAFKA],
+                       s.SparkChart(label="쌓인 주문", points=[1, 0, 2, 3, 1, 2, 0, 2]))
+        events += step("dependency", 2, 0.6, "주문이 쓰는 결제의 실패율을 본다", "get_metrics",
+                       {"target": "payment", "metric": "error_rate"},
+                       PAY.summary if found else "14:00~14:07 구간 기록 없음", [PAY] if found else [],
+                       s.SparkChart(label="payment 실패율(%)", points=[0, 0, 0, 0, 22, 48, 51, 51]) if found else None)
+        events += step("dependency", 3, 1.0, "실패 이유가 로그에 남았는지 본다", "get_logs",
+                       {"service": "payment", "severity": "ERROR"},
+                       PAYLOG.summary if found else "payment 로그가 비어 있음", [PAYLOG] if found else [],
+                       s.LogChart(lines=["14:05:06 ERROR charge failed", "14:05:07 ERROR charge failed"])
+                       if found else None)
+        kafka_ok = s.RuledOut(cause="Kafka 밀림", reason="쌓인 주문이 평소 범위다", evidence_ids=[KAFKA.id])
+        if found:
+            events.append(done(1.3, "dependency", "14:05부터 payment 실패율이 51%로 올랐다",
+                               [s.Suspect(cause="payment 자체 오류", confidence="high", evidence_ids=[PAY.id, PAYLOG.id])],
+                               [kafka_ok]))
+        else:
+            events.append(done(1.3, "dependency", "payment 기록이 비어 있어 확인하지 못했다", ruled_out=[kafka_ok],
+                               unknowns=["14:00~14:07 payment 실패율", "payment 로그"]))
+    else:
+        events += step("infra", 1, 0.2, "최근 재시작한 프로그램이 있는지 본다", "get_pod_events",
+                       {"namespace": "otel-demo"}, POD.summary, [POD])
+        events += step("infra", 2, 0.6, "서버 자원이 부족한지 본다", "get_metrics",
+                       {"target": "node", "metric": "cpu,memory"}, CPU.summary, [CPU],
+                       s.GaugeChart(label="메모리", value=41, warn=85))
+        events.append(done(1.2, "infra", "서버 자원은 충분하고, 재시작은 주문과 관련이 없다",
+                           ruled_out=[s.RuledOut(cause="서버 자원 부족", reason="CPU와 메모리 모두 여유가 있다",
+                                                 evidence_ids=[CPU.id])]))
+    return events
+
+
+def extra_check() -> list[s.Event]:
+    return [
+        s.ExtraCheckStarted(at=t(0.5), check_id="traffic", title="트래픽 급증"),
+        s.ExtraCheckDone(at=t(0.9), check_id="traffic", summary=TRAFFIC.summary, records=[TRAFFIC]),
+    ]
+
+
+# ---- 지휘관: 재조사와 원인 불확실 ----
+
+RETRY_ANSWERS = {
+    1: ("14:00 이전 payment 실패율 기록은 있나?", "해당 기록 없음"),
+    2: ("checkout 쪽에 결제 오류 내용이 남아 있나?", "오류 코드만 있고 이유는 없음"),
+}
+
+
+def retry(round: int, name: s.AgentName) -> tuple[list[s.Event], s.Retry]:
+    question, answer = RETRY_ANSWERS[round]
+    events = [
+        s.RetryRequested(at=t(1.5 + round), round=round, agent=name, question=question),
+        s.AgentStarted(at=t(1.5 + round), agent=name, round=round),
+        s.AgentDone(at=t(1.9 + round), report=s.AgentReport(
+            agent=name, conclusion=answer, suspects=[], ruled_out=[], unknowns=["payment 실패 이유"])),
+    ]
+    return events, s.Retry(round=round, agent=name, question=question, answer=answer)
+
+
+def uncertain(retries: list[s.Retry], tool_calls: int) -> list[s.Event]:
+    return [
+        s.CauseUncertain(at=t(4), retries=retries, candidates=[
+            s.Candidate(cause="payment 오류", support="실패한 주문이 모두 payment 호출에서 멈춤",
+                        against="payment 실패율과 로그 기록이 비어 있음", ruled_out=False),
+            s.Candidate(cause="recommendation 재시작", support="알림 5분 전에 재시작함",
+                        against="주문 과정에서 쓰지 않음", ruled_out=True)]),
+        s.ReportReady(at=t(4.2), report=report(None, "사람에게 넘김", "원인 불확실", tool_calls, len(retries))),
+        s.Finished(at=t(4.2), outcome="uncertain"),
+    ]
+
+
+# ---- 지휘관: 원인 정리, 복구안, 복구 확인 ----
 
 RULED_OUT = [
     s.RuledOutBy(cause="recommendation 재시작", reason="주문 과정에서 쓰지 않는 프로그램이고, 실패한 주문에도 나오지 않는다",
@@ -137,61 +193,35 @@ PLANS = {
 }
 
 
-async def run(request: s.StartRequest, wait_approval: WaitApproval) -> AsyncIterator[s.Event]:
-    """이벤트를 차례로 내보낸다. LangGraph 로 바꿀 때 이 함수만 갈아 끼운다."""
-    found = request.fake == "found"
-    tool_calls = 0
-    for e in investigation(request.alert or ALERT, found):
-        await asyncio.sleep(DELAY)
-        tool_calls += isinstance(e, s.ToolCall)
-        yield e
+def analysis(retries: list[s.Retry]) -> s.AnalysisDone:
+    return s.AnalysisDone(at=t(1.6), diagnosis=DIAGNOSIS, retries=retries)
 
-    if not found:
-        asks = [("14:00 이전 payment 실패율 기록은 있나?", "해당 기록 없음"),
-                ("checkout 쪽에 결제 오류 내용이 남아 있나?", "오류 코드만 있고 이유는 없음")]
-        retries = []
-        for i, (question, answer) in enumerate(asks, 1):
-            await asyncio.sleep(DELAY)
-            yield s.RetryRequested(at=t(1.5 + i), round=i, agent="dependency", question=question)
-            yield s.AgentStarted(at=t(1.5 + i), agent="dependency", round=i)
-            await asyncio.sleep(DELAY)
-            yield s.AgentDone(at=t(1.9 + i), report=s.AgentReport(
-                agent="dependency", conclusion=answer, suspects=[], ruled_out=[], unknowns=["payment 실패 이유"]))
-            retries.append(s.Retry(round=i, agent="dependency", question=question, answer=answer))
-        yield s.CauseUncertain(at=t(4), retries=retries, candidates=[
-            s.Candidate(cause="payment 오류", support="실패한 주문이 모두 payment 호출에서 멈춤",
-                        against="payment 실패율과 로그 기록이 비어 있음", ruled_out=False),
-            s.Candidate(cause="recommendation 재시작", support="알림 5분 전에 재시작함",
-                        against="주문 과정에서 쓰지 않음", ruled_out=True)])
-        yield s.ReportReady(at=t(4.2), report=report(None, "사람에게 넘김", "원인 불확실", tool_calls, 2))
-        yield s.Finished(at=t(4.2), outcome="uncertain")
-        return
 
-    await asyncio.sleep(DELAY)
-    yield s.AnalysisDone(at=t(1.6), diagnosis=DIAGNOSIS, retries=[])
+def ask_approval(round: int) -> s.ApprovalRequested:
+    return s.ApprovalRequested(at=t(1.8 + round), round=round, plan=PLANS[round],
+                               other_options=["payment 재시작", "결제 잠시 멈추기"] if round == 1 else [])
 
-    for round, plan in PLANS.items():
-        yield s.ApprovalRequested(at=t(1.8 + round), round=round, plan=plan,
-                                  other_options=["payment 재시작", "결제 잠시 멈추기"] if round == 1 else [])
-        answer = await wait_approval(round)
-        yield s.ApprovalDecided(at=t(2.5 + round), round=round, decision=answer.decision, reason=answer.reason)
-        if answer.decision == "approved":
-            break
-    else:
-        yield s.ReportReady(at=t(5), report=report(DIAGNOSIS.cause, "수동 대응", "복구안이 두 번 반려됨", tool_calls, 0))
-        yield s.Finished(at=t(5), outcome="manual")
-        return
 
-    await asyncio.sleep(DELAY * 2)
-    yield s.RecoveryChecked(
-        at=t(10), recovered=True,
-        log=[s.ActionLog(at=t(2.5 + round), text="승인 받음"), s.ActionLog(at=t(5.1), text=f"실행: {plan.title}"),
-             s.ActionLog(at=t(10), text="지표 다시 확인")],
-        metrics=[s.MetricChange(name="주문 실패율", unit="%", before=18.6, after=0.2, limit=5,
-                                points=[18.2, 18.9, 18.5, 18.6, 9.4, 3.1, 0.6, 0.2], applied_index=3)])
-    await asyncio.sleep(DELAY)
-    yield s.ReportReady(at=t(11), report=report(DIAGNOSIS.cause, plan.title, "주문 실패율 18.6% → 0.2%", tool_calls, 0))
-    yield s.Finished(at=t(11), outcome="recovered")
+def manual(tool_calls: int, retries: int) -> list[s.Event]:
+    return [
+        s.ReportReady(at=t(5), report=report(DIAGNOSIS.cause, "수동 대응", "복구안이 두 번 반려됨", tool_calls, retries)),
+        s.Finished(at=t(5), outcome="manual"),
+    ]
+
+
+def recovered(round: int, tool_calls: int, retries: int) -> list[s.Event]:
+    plan = PLANS[round]
+    return [
+        s.RecoveryChecked(
+            at=t(10), recovered=True,
+            log=[s.ActionLog(at=t(2.5 + round), text="승인 받음"), s.ActionLog(at=t(5.1), text=f"실행: {plan.title}"),
+                 s.ActionLog(at=t(10), text="지표 다시 확인")],
+            metrics=[s.MetricChange(name="주문 실패율", unit="%", before=18.6, after=0.2, limit=5,
+                                    points=[18.2, 18.9, 18.5, 18.6, 9.4, 3.1, 0.6, 0.2], applied_index=3)]),
+        s.ReportReady(at=t(11), report=report(DIAGNOSIS.cause, plan.title, "주문 실패율 18.6% → 0.2%",
+                                              tool_calls, retries)),
+        s.Finished(at=t(11), outcome="recovered"),
+    ]
 
 
 def report(cause: str | None, action: str, result: str, tool_calls: int, retries: int) -> s.Report:
