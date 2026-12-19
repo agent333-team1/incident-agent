@@ -1,0 +1,190 @@
+"""조사 순서를 LangGraph 로 이은 뼈대.
+
+    router ─┬─ agent(service)    ─┐
+            ├─ agent(dependency) ─┼─ commander ─┬─ retry ─ commander   (최대 2번)
+            ├─ agent(infra)      ─┤             ├─ ask ─ wait ─┬─ recover
+            └─ extra_check       ─┘             └─ 끝(원인 불확실) ├─ ask (반려되면 1번 더)
+                                                              └─ manual
+
+- 지금은 모든 단계가 fake.py 의 가짜 내용을 보낸다. 진짜 AI 가 생기면 그 단계의 함수 안만 바꾼다.
+  담당 AI 는 `agent` 단계에서 이름(service, dependency, infra)으로 나뉜다.
+- 단계는 화면에 보낼 이벤트를 emit 으로 내보낸다. main.py 는 그 순서대로 SSE 로 보낸다.
+- 승인 대기는 interrupt 로 멈췄다가, 사람이 /approve 로 답하면 그 답으로 이어 간다.
+"""
+
+import asyncio
+import time
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from operator import add
+from typing import Annotated, TypedDict
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, Send, interrupt
+
+import fake
+import schemas as s
+
+MAX_RETRIES = 2  # 재조사 최대 횟수 (화면과 같은 규칙)
+MAX_ROUNDS = 2  # 복구안을 내는 최대 횟수. 두 번 반려되면 사람에게 넘긴다
+
+WaitApproval = Callable[[int], Awaitable[s.ApprovalRequest]]
+
+
+class State(TypedDict):
+    # 체크포인트에 저장되므로 pydantic 객체 대신 dict 로 둔다
+    alert: dict
+    found: bool  # 가짜 조사의 결말. 진짜 AI 를 붙이면 없앤다
+    started: float  # 시작한 시각 (time.monotonic)
+    reports: Annotated[list[dict], add]  # 담당 AI 보고 (AgentReport)
+    retries: Annotated[list[dict], add]  # 재조사 기록 (Retry)
+    tool_calls: Annotated[int, add]
+    round: int  # 지금 몇 번째 복구안인지
+
+
+class AgentInput(TypedDict):
+    name: s.AgentName
+    found: bool
+    started: float
+
+
+async def emit(events: list[s.Event], started: float | None = None) -> None:
+    """이벤트를 화면으로 보낸다. started 를 주면 이야기 속 시각에 맞춰, 없으면 일정 간격으로 보낸다."""
+    write = get_stream_writer()
+    for event in events:
+        if started is None:
+            await asyncio.sleep(fake.DELAY)
+        else:
+            await fake.pace(started, event)
+        write(event)
+
+
+# ---- 단계 ----
+
+
+async def router(state: State) -> Command:
+    """알림을 보고 심각도와 조사할 담당을 정한다."""
+    events = fake.router(s.Alert(**state["alert"]))
+    await emit(events, state["started"])
+    decision = next(e for e in events if isinstance(e, s.RouterDecision))
+    branches = [Send("agent", AgentInput(name=a, found=state["found"], started=state["started"]))
+                for a in decision.agents]
+    return Command(goto=[*branches, Send("extra_check", state)])
+
+
+async def agent(inp: AgentInput) -> dict:
+    """담당 AI 한 명. 세 명이 동시에 돈다."""
+    events = fake.agent(inp["name"], inp["found"])
+    await emit(events, inp["started"])
+    done = events[-1]
+    assert isinstance(done, s.AgentDone)
+    return {"reports": [done.report.model_dump(mode="json")],
+            "tool_calls": sum(isinstance(e, s.ToolCall) for e in events)}
+
+
+async def extra_check(state: State) -> dict:
+    """담당과 별개로 흔한 원인(트래픽 급증 등)을 확인한다."""
+    await emit(fake.extra_check(), state["started"])
+    return {}
+
+
+async def commander(state: State) -> Command:
+    """보고를 모아 원인을 정한다. 근거가 부족하면 재조사하고, 끝내 모르면 사람에게 넘긴다."""
+    reports = [s.AgentReport(**r) for r in state["reports"]]
+    retries = [s.Retry(**r) for r in state["retries"]]
+    if any(x.confidence == "high" for r in reports for x in r.suspects):
+        await emit([fake.analysis(retries)], state["started"])
+        return Command(goto="ask")
+    if len(retries) < MAX_RETRIES:
+        return Command(goto="retry")
+    await emit(fake.uncertain(retries, state["tool_calls"]), state["started"])
+    return Command(goto=END)
+
+
+async def retry(state: State) -> dict:
+    """확인하지 못한 것이 남은 담당에게 한 번 더 묻는다."""
+    reports = [s.AgentReport(**r) for r in state["reports"]]
+    name = next(r.agent for r in reversed(reports) if r.unknowns)
+    events, record = fake.retry(len(state["retries"]) + 1, name)
+    await emit(events, state["started"])
+    done = events[-1]
+    assert isinstance(done, s.AgentDone)
+    return {"reports": [done.report.model_dump(mode="json")], "retries": [record.model_dump(mode="json")]}
+
+
+async def ask(state: State) -> dict:
+    """복구안을 내고 승인을 요청한다."""
+    round = state["round"] + 1
+    await emit([fake.ask_approval(round)])
+    return {"round": round}
+
+
+async def wait(state: State) -> Command:
+    """사람의 답을 기다린다. 답이 오면 이 단계를 처음부터 다시 실행하므로 interrupt 앞에서는 아무것도 보내지 않는다."""
+    round = state["round"]
+    answer = s.ApprovalRequest(**interrupt({"round": round}))
+    get_stream_writer()(s.ApprovalDecided(at=fake.t(2.5 + round), round=round,
+                                          decision=answer.decision, reason=answer.reason))
+    if answer.decision == "approved":
+        return Command(goto="recover")
+    return Command(goto="ask" if round < MAX_ROUNDS else "manual")
+
+
+async def recover(state: State) -> dict:
+    """승인된 복구안을 실행하고 지표가 돌아왔는지 확인한다."""
+    await emit(fake.recovered(state["round"], state["tool_calls"], len(state["retries"])))
+    return {}
+
+
+async def manual(state: State) -> dict:
+    """복구안이 모두 반려되어 사람에게 넘긴다."""
+    await emit(fake.manual(state["tool_calls"], len(state["retries"])))
+    return {}
+
+
+def build():
+    g = StateGraph(State)
+    g.add_node("router", router, destinations=("agent", "extra_check"))
+    g.add_node("agent", agent)
+    g.add_node("extra_check", extra_check)
+    g.add_node("commander", commander, destinations=("ask", "retry", END))
+    g.add_node("retry", retry)
+    g.add_node("ask", ask)
+    g.add_node("wait", wait, destinations=("recover", "ask", "manual"))
+    g.add_node("recover", recover)
+    g.add_node("manual", manual)
+    g.add_edge(START, "router")
+    g.add_edge(["agent", "extra_check"], "commander")
+    g.add_edge("retry", "commander")
+    g.add_edge("ask", "wait")
+    g.add_edge("recover", END)
+    g.add_edge("manual", END)
+    return g.compile(checkpointer=InMemorySaver())
+
+
+workflow = build()
+
+
+async def run(request: s.StartRequest, wait_approval: WaitApproval) -> AsyncIterator[s.Event]:
+    """조사를 돌리며 이벤트를 하나씩 내보낸다. 승인 대기에서 멈추면 wait_approval 로 답을 받아 이어 간다."""
+    thread = uuid.uuid4().hex
+    config = {"configurable": {"thread_id": thread}}
+    data: dict | Command = State(
+        alert=(request.alert or fake.ALERT).model_dump(mode="json"), found=request.fake == "found",
+        started=time.monotonic(), reports=[], retries=[], tool_calls=0, round=0)
+    try:
+        while True:
+            waiting = None
+            async for mode, chunk in workflow.astream(data, config, stream_mode=["custom", "updates"]):
+                if mode == "custom":
+                    yield chunk
+                elif "__interrupt__" in chunk:
+                    waiting = chunk["__interrupt__"][0].value["round"]
+            if waiting is None:
+                return
+            answer = await wait_approval(waiting)
+            data = Command(resume=answer.model_dump())
+    finally:
+        await workflow.checkpointer.adelete_thread(thread)
