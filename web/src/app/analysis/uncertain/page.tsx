@@ -3,48 +3,33 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Btn, Card, PageHead, Pill } from "@/components/ui";
+import { NoRun, Waiting } from "@/components/RunState";
+import { AGENT_LABEL } from "@/lib/agent";
+import { useRun } from "@/lib/run";
 
-const CANDIDATES = [
-  {
-    name: "db-1 디스크 부족",
-    pro: "API 에러 대부분이 DB 쓰기 실패",
-    con: "02:00~02:15 디스크 지표 기록이 비어 있음",
-    status: "미확정",
-  },
-  {
-    name: "DB 연결 고갈",
-    pro: "연결 대기 시간 증가",
-    con: "연결 수 기록이 없음",
-    status: "미확정",
-  },
-  {
-    name: "02:08 배포 v2.4.1",
-    pro: "시간이 겹침",
-    con: "변경 내용이 DB와 무관",
-    status: "배제",
-    struck: true,
-  },
-];
-
-const RETRIES = [
-  { n: 1, q: "02:00 전후 디스크 지표가 있나?", r: "해당 구간 기록 없음" },
-  { n: 2, q: "DB 로그에 공간 부족 오류가 있나?", r: "로그 파일이 비어 있음" },
-];
-
-const AGENTS = ["DB", "App", "Infra", "그 외"];
+const AGENTS = ["서비스", "의존성", "인프라", "그 외"];
 const EXTRAS = ["트래픽 급증", "설정 변경", "외부 서비스 장애", "데이터 이상", "인증서·키 만료", "보안 이상"];
 
 export default function UncertainPage() {
   const router = useRouter();
-  const [agent, setAgent] = useState("DB");
+  const { runId, last } = useRun();
+  const [agent, setAgent] = useState("의존성");
   const [question, setQuestion] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set(["트래픽 급증"]));
   const [msg, setMsg] = useState("");
 
+  if (!runId) return <NoRun />;
+  const uncertain = last("cause_uncertain");
+  if (!uncertain) {
+    if (last("analysis_done"))
+      return <Waiting text="이번 조사는 원인을 찾았어요." back={{ href: "/analysis", label: "원인 분석 화면 보기" }} />;
+    return <Waiting text="지휘관이 담당 보고를 모아 판단하는 중이에요…" back={{ href: "/investigate", label: "조사 화면 보기" }} />;
+  }
+
   return (
     <div>
       <PageHead
-        eyebrow="원인 분석 · 자동 재조사 2 / 2회 끝남"
+        eyebrow={`원인 분석 · 자동 재조사 ${uncertain.retries.length} / 2회 끝남`}
         eyebrowExtra={
           <span className="rounded-full border-2 border-dashed border-slate-900 px-4 py-1.5 text-sm font-bold">
             ? 원인 불확실
@@ -65,15 +50,15 @@ export default function UncertainPage() {
               </tr>
             </thead>
             <tbody>
-              {CANDIDATES.map((c) => (
-                <tr key={c.name} className="border-b border-slate-200 last:border-0">
-                  <td className={`py-4 pr-3 font-bold ${c.struck ? "line-through" : ""}`}>
-                    {c.name}
+              {uncertain.candidates.map((c) => (
+                <tr key={c.cause} className="border-b border-slate-200 last:border-0">
+                  <td className={`py-4 pr-3 font-bold ${c.ruled_out ? "line-through" : ""}`}>
+                    {c.cause}
                   </td>
-                  <td className="py-4 pr-3">{c.pro}</td>
-                  <td className="py-4 pr-3">{c.con}</td>
+                  <td className="py-4 pr-3">{c.support}</td>
+                  <td className="py-4 pr-3">{c.against}</td>
                   <td className="py-4">
-                    <Pill>{c.status}</Pill>
+                    <Pill>{c.ruled_out ? "배제" : "미확정"}</Pill>
                   </td>
                 </tr>
               ))}
@@ -83,14 +68,15 @@ export default function UncertainPage() {
 
         <Card title="자동 재조사 기록">
           <div className="space-y-3">
-            {RETRIES.map((r) => (
+            {uncertain.retries.length === 0 && <p className="text-sm text-slate-400">재조사 기록이 없어요</p>}
+            {uncertain.retries.map((r) => (
               <div
-                key={r.n}
+                key={r.round}
                 className="rounded-md border border-dashed border-slate-400 p-4 text-sm leading-6"
               >
-                <b>{r.n}회</b> 결론 검토 → DB 담당
-                <p>“{r.q}”</p>
-                <p>→ {r.r}</p>
+                <b>{r.round}회</b> 결론 검토 → {AGENT_LABEL[r.agent]}
+                <p>“{r.question}”</p>
+                <p>→ {r.answer}</p>
               </div>
             ))}
           </div>
@@ -124,7 +110,7 @@ export default function UncertainPage() {
           <textarea
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="예: db-1 백업 서버 디스크 기록도 봐줘"
+            placeholder="예: payment 파드 재시작 기록도 봐줘"
             className="mt-2 h-24 w-full resize-none rounded-md border border-slate-400 p-3 text-sm"
           />
           <p className="mt-2 text-xs text-slate-600">
@@ -133,7 +119,7 @@ export default function UncertainPage() {
           <Btn
             className="mt-auto w-full py-3"
             disabled={!question.trim()}
-            onClick={() => setMsg(`${agent} 담당에게 질문을 보냈습니다 (데모)`)}
+            onClick={() => setMsg(`${agent} 담당에게 묻는 기능은 아직 에이전트 서버에 없어요 (화면만 있음)`)}
           >
             이 질문으로 조사
           </Btn>
@@ -169,7 +155,7 @@ export default function UncertainPage() {
             variant="outline"
             className="mt-auto w-full py-3"
             disabled={checked.size === 0}
-            onClick={() => setMsg(`${checked.size}개 항목으로 재조사를 시작했습니다 (데모)`)}
+            onClick={() => setMsg("범위를 넓혀 재조사하는 기능은 아직 에이전트 서버에 없어요 (화면만 있음)")}
           >
             켠 항목으로 재조사
           </Btn>

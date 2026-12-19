@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Viz } from "./data";
+import { type Chart, hm } from "@/lib/agent";
 
 /** 숫자가 0에서 목표값까지 올라가는 효과 (타이머 기반) */
 function useCountUp(target: number, ms = 900) {
@@ -56,25 +56,12 @@ function Gauge({ label, value, warn }: { label: string; value: number; warn: num
   );
 }
 
-function DeployMarker({ at }: { at: string; label: string }) {
-  const mounted = useMounted();
-  // 조사 범위 01:43 ~ 02:13 에서 02:08 의 위치
-  const pos = 83;
+function DeployMarker({ at, label }: { at: string; label: string }) {
   return (
-    <div>
-      <div className="relative mt-5 h-px bg-slate-300">
-        <span
-          className="absolute -top-[5px] h-[11px] w-[11px] -translate-x-1/2 rounded-full border-2 border-slate-900 bg-white transition-all duration-700"
-          style={{ left: mounted ? `${pos}%` : "0%" }}
-        />
-        <span className="absolute -top-6 right-0 whitespace-nowrap text-[11px] font-semibold">
-          {at}
-        </span>
-      </div>
-      <div className="mt-2 flex justify-between text-[11px] text-slate-400">
-        <span>01:43</span>
-        <span>02:13 알림</span>
-      </div>
+    <div className="flex items-center gap-2 text-sm">
+      <span className="h-[11px] w-[11px] rounded-full border-2 border-slate-900 bg-white" />
+      <b className="tabular-nums">{hm(at)}</b>
+      <span className="text-slate-600">{label}</span>
     </div>
   );
 }
@@ -130,9 +117,9 @@ function Spark({ points, label }: { points: number[]; label: string }) {
   const w = 220;
   const h = 44;
   const min = Math.min(...points) * 0.8;
-  const max = Math.max(...points) * 1.2;
+  const max = Math.max(...points) * 1.2 || 1; // 모두 0 이어도 나누기 오류가 나지 않게
   const xy = points.map((p, i) => [
-    (i / (points.length - 1)) * w,
+    (i / Math.max(points.length - 1, 1)) * w,
     h - ((p - min) / (max - min)) * h,
   ]);
   const d = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
@@ -140,7 +127,7 @@ function Spark({ points, label }: { points: number[]; label: string }) {
     <div>
       <div className="flex items-baseline justify-between text-xs">
         <span className="text-slate-500">{label}</span>
-        <span className="font-semibold text-slate-900">평소 범위</span>
+        <span className="font-semibold tabular-nums text-slate-900">{points[points.length - 1]}</span>
       </div>
       <svg viewBox={`0 0 ${w} ${h}`} className="mt-2 w-full" aria-hidden>
         <rect x="0" y={h * 0.25} width={w} height={h * 0.5} fill="#f1f5f9" />
@@ -162,7 +149,7 @@ function Spark({ points, label }: { points: number[]; label: string }) {
   );
 }
 
-export function ResultViz({ viz }: { viz: Viz }) {
+export function ResultViz({ viz }: { viz: Chart }) {
   switch (viz.kind) {
     case "gauge":
       return <Gauge {...viz} />;

@@ -16,7 +16,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
         />
       </head>
-      <body className="min-h-full flex flex-col">
+      {/* 브라우저 확장(예: ColorZilla 의 cz-shortcut-listen)이 body 에 속성을 붙여도 경고하지 않는다. body 한 단계에만 적용된다 */}
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <AppShell>{children}</AppShell>
       </body>
     </html>
