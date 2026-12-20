@@ -13,7 +13,7 @@ import asyncio
 import json
 import os
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import schemas as s
@@ -152,6 +152,18 @@ async def investigate(
     return Investigation(events, report, violations, known, calls)
 
 
+LOOKBACK = timedelta(minutes=15)
+
+
+def scope_for(alert: s.Alert, scope: s.Scope) -> s.Scope:
+    """router 가 준 조사 범위가 알림 시각을 담지 못하면(지금 router 는 가짜라 예시 시각을 준다)
+    알림 시각 기준 15분 전 ~ 1분 뒤, 대상은 알림 서비스로 바꾼다. 맞는 범위면 그대로 쓴다."""
+    fired = alert.fired_at
+    if scope.start <= fired <= scope.end + timedelta(minutes=5):
+        return scope
+    return s.Scope(start=fired - LOOKBACK, end=fired + timedelta(minutes=1), targets=[alert.service])
+
+
 async def run(alert: s.Alert, scope: s.Scope, write: Callable[[s.Event], None], *, llm: LLM | None = None,
               toolbox: Toolbox | None = None) -> tuple[s.AgentReport, int]:
     """graph.py 에서 부른다. 화면 이벤트는 write 로 보내고 (보고서, 도구 호출 횟수)를 돌려준다."""
@@ -159,7 +171,7 @@ async def run(alert: s.Alert, scope: s.Scope, write: Callable[[s.Event], None], 
     async def emit(event: s.Event) -> None:
         write(event)
 
-    result = await investigate(alert, scope, llm or llm_openai.make_llm(),
+    result = await investigate(alert, scope_for(alert, scope), llm or llm_openai.make_llm(),
                                toolbox or Toolbox(defaults={"namespace": os.getenv("K8S_NAMESPACE", "otel-demo")}),
                                emit=emit)
     return result.report, result.tool_calls

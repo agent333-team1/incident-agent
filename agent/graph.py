@@ -26,7 +26,7 @@ from langgraph.types import Command, Send, interrupt
 
 import fake
 import schemas as s
-from agents import infra
+from agents import infra, service
 
 MAX_RETRIES = 2  # 재조사 최대 횟수 (화면과 같은 규칙)
 MAX_ROUNDS = 2  # 복구안을 내는 최대 횟수. 두 번 반려되면 사람에게 넘긴다
@@ -83,6 +83,9 @@ async def agent(inp: AgentInput) -> dict:
     """담당 AI 한 명. 세 명이 동시에 돈다."""
     if inp["name"] == "infra" and infra.enabled():
         report, calls = await infra.run(s.Alert(**inp["alert"]), s.Scope(**inp["scope"]), get_stream_writer())
+        return {"reports": [report.model_dump(mode="json")], "tool_calls": calls}
+    if inp["name"] == "service" and service.enabled():
+        report, calls = await service.run(s.Alert(**inp["alert"]), s.Scope(**inp["scope"]), get_stream_writer())
         return {"reports": [report.model_dump(mode="json")], "tool_calls": calls}
     events = fake.agent(inp["name"], inp["found"])
     await emit(events, inp["started"])

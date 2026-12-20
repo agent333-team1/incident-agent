@@ -106,3 +106,12 @@ def test_enabled_respects_switch(monkeypatch):
     assert service.enabled()
     monkeypatch.delenv("OPENAI_API_KEY")
     assert not service.enabled()
+
+
+def test_scope_for_replaces_example_scope_but_keeps_matching_one():
+    from datetime import timedelta
+    old = s.Scope(start=T - timedelta(days=3), end=T - timedelta(days=3), targets=["kafka"])
+    fixed = service.scope_for(ALERT, old)
+    assert fixed.start == T - timedelta(minutes=15) and fixed.end == T + timedelta(minutes=1) and fixed.targets == ["checkout"]
+    good = s.Scope(start=T - timedelta(minutes=30), end=T, targets=["checkout", "payment"])
+    assert service.scope_for(ALERT, good) == good
