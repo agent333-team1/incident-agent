@@ -265,8 +265,8 @@ def _fallback_retry(thought: str, reports: list[s.AgentReport], retries: list[s.
     return _uncertain(thought, [], reports, problems)
 
 
-def check_diagnosis(draft: dict[str, Any], alert: s.Alert, ids: set[str],
-                    problems: list[str]) -> s.Diagnosis | None:
+def check_diagnosis(draft: dict[str, Any], alert: s.Alert, ids: set[str], problems: list[str],
+                    suspected: set[str] = frozenset()) -> s.Diagnosis | None:
     """AI 가 쓴 원인을 검사해 Diagnosis 로 만든다. 원인으로 정할 수 없으면 None."""
     cause, target = str(draft.get("cause") or "").strip(), str(draft.get("target") or "").strip()
     if not cause or not target:
@@ -303,6 +303,15 @@ def check_diagnosis(draft: dict[str, Any], alert: s.Alert, ids: set[str],
         else:
             problems.append(f"근거 없는 배제 항목을 뺌: {item.get('cause')}")
 
+    # 제외한 원인이나 관계없는 일의 기록은 원인의 근거가 될 수 없다. 근거 개수를 채우려고 넣은 것으로 본다.
+    # 다만 담당이 의심 근거로 낸 기록과 원인 항목에 붙은 기록은 다른 후보를 빼는 데도 쓰일 수 있어 남긴다
+    unrelated = {i for x in ruled_out for i in x.evidence_ids}
+    unrelated |= {x.evidence_id for x in timeline if x.role == "unrelated" and x.evidence_id}
+    unrelated -= suspected | {x.evidence_id for x in timeline if x.role == "cause" and x.evidence_id}
+    if unrelated & set(evidence):
+        problems.append(f"제외하거나 관계없다고 한 기록을 근거에서 뺌: {', '.join(sorted(unrelated & set(evidence)))}")
+        evidence = [i for i in evidence if i not in unrelated]
+
     causes = [x.at for x in timeline if x.role == "cause"]
     symptoms = [x.at for x in timeline if x.role == "symptom"]
     in_order = bool(causes) and min(causes) <= min(symptoms)
@@ -332,7 +341,9 @@ def check_decision(draft: dict[str, Any], alert: s.Alert, reports: list[s.AgentR
     kind = draft.get("decision")
 
     if kind == "diagnose":
-        diagnosis = check_diagnosis(draft.get("diagnosis") or {}, alert, known_ids(reports, records), problems)
+        suspected = {i for r in reports for x in r.suspects for i in x.evidence_ids}
+        diagnosis = check_diagnosis(draft.get("diagnosis") or {}, alert, known_ids(reports, records), problems,
+                                    suspected)
         if diagnosis:
             return Decision("diagnose", thought, diagnosis=diagnosis, problems=problems)
         if retries_left:

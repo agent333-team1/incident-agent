@@ -99,6 +99,30 @@ class CheckDecision(unittest.TestCase):
         self.assertEqual(d.retry_agent, "dependency")
         self.assertIn("payment 실패 이유", d.question)
 
+    def test_unrelated_records_do_not_count(self):
+        # 진짜 AI 가 실제로 낸 답: 관계없다고 한 Kafka·CPU 기록으로 근거 개수를 채웠다
+        timeline = [
+            {"at": "2026-12-17T14:06:00+09:00", "text": "실패한 주문은 payment 호출에서 멈춤", "role": "cause",
+             "evidence_id": fake.ERR.id},
+            {"at": "2026-12-17T14:07:00+09:00", "text": "Kafka 평소 범위", "role": "unrelated",
+             "evidence_id": fake.KAFKA.id},
+            {"at": "2026-12-17T14:07:00+09:00", "text": "CPU 여유", "role": "unrelated", "evidence_id": fake.CPU.id},
+        ]
+        ruled_out = [{"cause": "서버 자원 부족", "reason": "여유 있음", "evidence_ids": [fake.CPU.id],
+                      "found_by": "infra"}]
+        d = check(diagnose(evidence_ids=[fake.ERR.id, fake.KAFKA.id, fake.CPU.id], timeline=timeline,
+                           ruled_out=ruled_out), left=0)
+        self.assertEqual(d.kind, "uncertain")
+        self.assertTrue(any("관계없다고 한 기록" in p for p in d.problems))
+
+    def test_shared_record_stays_as_evidence(self):
+        # 실패한 주문이 payment 에서 멈춘 기록은 payment 의 근거이면서 recommendation 을 빼는 근거이기도 하다
+        ruled_out = [{"cause": "recommendation 재시작", "reason": "주문 경로에 없음",
+                      "evidence_ids": [fake.POD.id, fake.ERR.id], "found_by": "infra"}]
+        d = check(diagnose(ruled_out=ruled_out))
+        self.assertEqual(d.kind, "diagnose")
+        self.assertIn(fake.ERR.id, d.diagnosis.evidence_ids)
+
     def test_medium_is_not_a_diagnosis(self):
         self.assertNotEqual(check(diagnose(confidence="medium")).kind, "diagnose")
 
