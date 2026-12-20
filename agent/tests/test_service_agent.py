@@ -115,3 +115,14 @@ def test_scope_for_replaces_example_scope_but_keeps_matching_one():
     assert fixed.start == T - timedelta(minutes=15) and fixed.end == T + timedelta(minutes=1) and fixed.targets == ["checkout"]
     good = s.Scope(start=T - timedelta(minutes=30), end=T, targets=["checkout", "payment"])
     assert service.scope_for(ALERT, good) == good
+
+
+def test_no_high_suspect_never_leaves_unknowns_empty():
+    medium = FinalReport(conclusion="c", suspects=[{"cause": "x", "confidence": "medium", "evidence_ids": ["trace-1"]}])
+    result, _ = run(scripted(ToolRequest("t", "search_traces", {"service": "checkout"}), medium))
+    assert result.report.unknowns == [service.NO_HIGH_NOTE]
+    result, _ = run(scripted(FinalReport(conclusion="아무것도 못 찾음")))
+    assert result.report.unknowns == [service.NO_HIGH_NOTE]
+    result, _ = run(scripted(ToolRequest("t", "search_traces", {"service": "checkout"}),
+                             ToolRequest("t2", "get_trace", {"trace_id": "ab"}), GOOD))
+    assert result.report.unknowns == []

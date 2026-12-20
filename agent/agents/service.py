@@ -55,8 +55,16 @@ def system_prompt() -> str:
     return "\n\n---\n\n".join((PROMPTS_DIR / n).read_text(encoding="utf-8").strip() for n in ("common.md", "service.md"))
 
 
+NO_HIGH_NOTE = "확신(high)할 근거가 부족하다: 서로 다른 기록 2개 이상이 같은 원인을 가리키지 않았다"
+
+
 def as_service(report: s.AgentReport) -> s.AgentReport:
-    return report.model_copy(update={"agent": AGENT})
+    """담당 이름을 service 로 바꾸고, high 의심이 없는데 unknowns 가 비었으면 한 줄을 채운다.
+    지휘관은 high 가 없으면 unknowns 가 있는 담당에게 재조사를 묻는다 (비어 있으면 재조사할 곳을 못 찾는다)."""
+    unknowns = list(report.unknowns)
+    if not unknowns and not any(x.confidence == "high" for x in report.suspects):
+        unknowns.append(NO_HIGH_NOTE)
+    return report.model_copy(update={"agent": AGENT, "unknowns": unknowns})
 
 
 async def investigate(
