@@ -61,6 +61,11 @@ async def emit(events: list[s.Event], started: float | None = None) -> None:
         write(event)
 
 
+def latest(reports: list[s.AgentReport]) -> list[s.AgentReport]:
+    """담당마다 가장 최근 보고만 남긴다. 재조사로 답을 받은 예전 질문을 다시 묻지 않기 위해서다."""
+    return list({r.agent: r for r in reports}.values())
+
+
 # ---- 단계 ----
 
 
@@ -97,7 +102,8 @@ async def commander(state: State) -> Command:
     if any(x.confidence == "high" for r in reports for x in r.suspects):
         await emit([fake.analysis(retries)], state["started"])
         return Command(goto="ask")
-    if len(retries) < MAX_RETRIES:
+    # 다시 물어볼 것(unknowns)이 남은 담당이 있을 때만 재조사한다. 없으면 같은 답만 돌아오므로 바로 원인 불확실로 간다
+    if len(retries) < MAX_RETRIES and any(r.unknowns for r in latest(reports)):
         return Command(goto="retry")
     await emit(fake.uncertain(retries, state["tool_calls"]), state["started"])
     return Command(goto=END)
@@ -106,7 +112,7 @@ async def commander(state: State) -> Command:
 async def retry(state: State) -> dict:
     """확인하지 못한 것이 남은 담당에게 한 번 더 묻는다."""
     reports = [s.AgentReport(**r) for r in state["reports"]]
-    name = next(r.agent for r in reversed(reports) if r.unknowns)
+    name = next(r.agent for r in reversed(latest(reports)) if r.unknowns)
     events, record = fake.retry(len(state["retries"]) + 1, name)
     await emit(events, state["started"])
     done = events[-1]
