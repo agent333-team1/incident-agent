@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RunTitle } from "./RunState";
 
 export function PageHead({
   eyebrow,
@@ -7,7 +8,7 @@ export function PageHead({
 }: {
   eyebrow: string;
   eyebrowExtra?: React.ReactNode;
-  sub: string;
+  sub: React.ReactNode;
 }) {
   return (
     <div className="mb-8 animate-fade-up">
@@ -15,10 +16,7 @@ export function PageHead({
         {eyebrow}
         {eyebrowExtra}
       </p>
-      <h1 className="mt-3 flex items-center gap-3 text-[28px] font-semibold tracking-tight">
-        <SeverityBadge level="P1" />
-        주문 API 5xx 급증
-      </h1>
+      <RunTitle />
       <p className="mt-2 text-[15px] text-slate-500">{sub}</p>
     </div>
   );
