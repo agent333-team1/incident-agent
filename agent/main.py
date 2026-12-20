@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from typing import Any
 from datetime import datetime, timezone
 from itertools import count
 
@@ -108,6 +109,14 @@ async def status(run_id: str, last_event_id: int = Header(default=0, ge=0)) -> R
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/runs/{run_id}")
+def snapshot(run_id: str) -> dict[str, Any]:
+    """지금까지의 이벤트를 한 번에 돌려준다. 대시보드가 SSE를 붙잡지 않고 지금 단계를 읽을 때 쓴다."""
+    found = find(run_id)
+    return {"run_id": run_id, "finished": found.finished,
+            "events": [e.model_dump(mode="json") for e in found.events]}
 
 
 @app.post("/approve/{run_id}", status_code=202)
