@@ -62,9 +62,16 @@ def test_cooldown_blocks_repeat_then_allows_after():
 
 
 def test_low_traffic_service_is_ignored():
-    w, _ = make({"rps": {"payment": 0.05}, "span_error_ratio": {"payment": 1.0}, "span_p95_latency": {}})
+    w, _ = make({"rps": {"payment": 0.01}, "span_error_ratio": {"payment": 1.0}, "span_p95_latency": {}})
     w.check(T0)
     assert w.check(T0 + timedelta(seconds=30)) == []
+
+
+def test_payment_level_traffic_is_watched():
+    # ser9 실측 payment 초당 0.083
+    w, _ = make({"rps": {"payment": 0.083}, "span_error_ratio": {"payment": 0.5}, "span_p95_latency": {}})
+    w.check(T0)
+    assert len(w.check(T0 + timedelta(seconds=30))) == 1
 
 
 def test_nan_ratio_is_ignored():

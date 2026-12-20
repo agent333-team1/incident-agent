@@ -65,7 +65,7 @@ class Watcher:
         *,
         err_limit: float = 0.05,
         p95_limit_ms: float = 1500,
-        min_rps: float = 0.1,
+        min_rps: float = 0.02,  # ser9 실측: payment·checkout 은 초당 0.08 정도라 0.1 이면 놓친다
         need: int = 2,
         cooldown: timedelta = timedelta(minutes=10),
     ):

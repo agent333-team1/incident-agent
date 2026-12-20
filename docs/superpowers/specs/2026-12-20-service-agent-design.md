@@ -22,7 +22,7 @@ B(wood) 작업. 2026-12-20 wood 승인: "Prometheus 감시 방식으로 그렇�
   - 에러율 `sum by (service_name)(rate(traces_span_metrics_calls_total{srv,status_code="STATUS_CODE_ERROR"}[2m])) / sum by (service_name)(rate(traces_span_metrics_calls_total{srv}[2m]))`
   - p95 `histogram_quantile(0.95, sum by (service_name, le)(rate(traces_span_metrics_duration_milliseconds_bucket{srv}[2m])))`
 - 기준: 대시보드 빨강과 같게 에러율 ≥ 5%, p95 ≥ 1500ms (환경 변수로 바꿈). 대시보드 노랑(2%, 500ms)은 경보하지 않음(거짓 경보 방지).
-- 2번 연속 넘으면 경보, 같은 서비스·규칙은 10분 동안 다시 보내지 않음. 초당 요청 0.1 미만 서비스는 무시.
+- 2번 연속 넘으면 경보, 같은 서비스·규칙은 10분 동안 다시 보내지 않음. 초당 요청 0.02 미만 서비스는 무시(ser9 실측 payment 0.083).
 - rule 이름: `span_error_ratio`, `span_p95_latency`. value 예: `"7.3%"`, `"1830ms"`. source `prometheus`.
 - 서비스 AI 도구: search_traces, get_trace, get_logs, query_range, query_instant (쿠버네티스 도구는 인프라 담당 몫이라 뺌). 최대 5번(common.md).
 
