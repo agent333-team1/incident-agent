@@ -13,16 +13,16 @@
 
 1. **알림을 읽는다.** 서비스, 규칙(`span_error_ratio` 는 에러율, `span_p95_latency` 는 응답 시간), 값, 시각을 정리한다.
 2. **실패한 요청을 찾는다.** `search_traces` 로 그 서비스의 에러 트레이스(`errors_only: true`)를 찾는다. 느림이면 오류 없이 오래 걸린 트레이스를 본다.
-3. **실패가 시작된 스팬까지 따라간다.** `get_trace` 로 트레이스 하나를 열어 맨 처음 오류가 난 스팬(가장 깊은 곳)과 그 예외 메시지를 찾는다. 에러가 보이는 서비스와 실패가 시작된 서비스가 다를 수 있다. 예: checkout 의 에러가 payment 의 Charge 호출에서 시작됨.
+3. **실패가 시작된 스팬까지 따라간다.** `get_trace` 로 트레이스 하나를 열어 맨 처음 오류가 난 스팬(가장 깊은 곳)과 그 예외 메시지를 찾는다. 에러가 보이는 서비스와 실패가 시작된 서비스가 다를 수 있다. 예: 주문 서비스의 에러가 그 서비스가 부른 다른 서비스에서 시작됨.
 4. **로그로 확인한다.** 실패가 시작된 서비스의 `get_logs`(`severity: ["error"]`)로 같은 시간의 예외 문구를 본다. 트레이스와 같은 이유인지 맞춘다.
 5. **평소와 비교한다.** `query_range` 로 해당 서비스의 스팬 에러율을 조사 범위보다 앞쪽부터 보고 언제부터 올랐는지 찾는다. 조회식 예:
-   `sum(rate(traces_span_metrics_calls_total{service_name="payment",status_code="STATUS_CODE_ERROR"}[2m])) / sum(rate(traces_span_metrics_calls_total{service_name="payment"}[2m]))`
+   `sum(rate(traces_span_metrics_calls_total{service_name="<서비스>",status_code="STATUS_CODE_ERROR"}[2m])) / sum(rate(traces_span_metrics_calls_total{service_name="<서비스>"}[2m]))`
 6. **반대 근거를 한 번 본다.** 특정 요청·특정 값(예: 한 상품 ID, 특정 카드 종류)에서만 실패하는지, 모든 요청이 실패하는지 구분한다. 일부만 실패하면 코드·데이터 문제, 전부 실패하면 연결·설정 문제일 가능성이 크다.
 
 ## 보고할 때
 
 - `conclusion` 에 서비스, 실패한 요청(스팬 이름), 예외 문구 요약, 시작 시각, 숫자(에러율 등)를 쓴다.
-- 원인 후보의 `cause` 에는 실패가 시작된 서비스 이름을 앞에 쓴다. 예: `payment: Charge 요청이 "Invalid token" 으로 실패`.
+- 원인 후보의 `cause` 에는 실패가 시작된 서비스 이름을 앞에 쓴다. 모양: `<서비스>: <스팬 이름> 요청이 "<기록에 나온 예외 문구>" 로 실패`. 예외 문구는 기록에서 그대로 옮긴다.
 - 기능 플래그(장애 스위치)를 켰다는 기록은 볼 수 없다. 플래그 이름을 짐작해 쓰지 않는다.
 - `suspects` 에 high 가 없으면 `unknowns` 를 비워 두지 않는다. 무엇을 더 확인해야 high 가 되는지 적는다.
 - 도구는 최대 5번. 마지막에 반드시 `submit_report` 로 보고한다.
