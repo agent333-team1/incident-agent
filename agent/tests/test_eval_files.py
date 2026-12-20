@@ -1,0 +1,71 @@
+"""정답지 읽기, 담당 AI 채점, 조사 결과 저장/읽기 테스트. 서비스 이름은 예시다."""
+
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+import schemas as s  # noqa: E402
+from eval import answers, runs  # noqa: E402
+from eval.agent_grade import check_agent, service_of  # noqa: E402
+from eval.grader import Answer  # noqa: E402
+
+AT = datetime(2026, 12, 20, 8, 48, tzinfo=UTC)
+ANSWER = Answer("s1", culprit="payment", traps=("checkout",))
+
+
+def done(agent, *suspects):
+    return s.AgentDone(at=AT, report=s.AgentReport(
+        agent=agent, conclusion="결론", ruled_out=[], unknowns=[],
+        suspects=[s.Suspect(cause=c, confidence=conf, evidence_ids=["r1"]) for c, conf in suspects]))
+
+
+def test_answer_file_in_repo_loads():
+    answer, data = answers.load("payment-failure")
+    assert answer.culprit == "payment" and answer.traps == ("checkout",)
+    assert data["flag"]["name"] == "paymentFailure"
+
+
+def test_answer_file_name_must_match(tmp_path):
+    (tmp_path / "a.json").write_text(json.dumps({"scenario": "b", "flag": {}, "culprit": "x"}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        answers.load("a", tmp_path)
+
+
+def test_service_of_reads_prefix():
+    assert service_of("payment: Charge 요청이 실패") == "payment"
+    assert service_of("payment 자체 오류") == "payment"
+
+
+def test_agent_pass_uses_best_confidence():
+    events = [done("service", ("checkout: 주문 실패", "medium"), ("payment: Charge 실패", "high"))]
+    j = check_agent(events, ANSWER, "service")
+    assert j.verdict == "pass" and j.value == "high"
+
+
+def test_agent_trap_and_low_only():
+    assert "함정" in check_agent([done("service", ("checkout: 주문 실패", "high"))], ANSWER, "service").detail
+    assert check_agent([done("service", ("payment: 실패", "low"))], ANSWER, "service").verdict == "fail"
+
+
+def test_agent_without_report_is_unverifiable():
+    assert check_agent([done("infra")], ANSWER, "service").verdict == "unverifiable"
+
+
+def test_agent_uncertain_scenario():
+    a = Answer("s2", expect_uncertain=True)
+    assert check_agent([done("service", ("payment: 실패", "medium"))], a, "service").verdict == "pass"
+    assert check_agent([done("service", ("payment: 실패", "high"))], a, "service").verdict == "fail"
+
+
+def test_runs_save_and_load(tmp_path):
+    ev = s.AgentStarted(at=AT, agent="service")
+    snap = {"run_id": "run-001", "finished": False, "events": [ev.model_dump(mode="json")]}
+    path = runs.save(snap, "s1", tmp_path)
+    assert path.parent.name == "s1" and path.name.endswith("run-001.json")
+    [(scenario, events, _)] = runs.load_all(tmp_path)
+    assert scenario == "s1" and isinstance(events[0], s.AgentStarted)

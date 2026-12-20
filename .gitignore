@@ -19,3 +19,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+
+# 반복 실험 결과 (실제 로그가 들어 있어 올리지 않는다)
+eval/runs/
