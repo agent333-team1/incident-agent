@@ -1,6 +1,6 @@
 """에러 감시 프로그램. Prometheus 의 스팬 지표를 주기적으로 보고, 기준을 넘은 서비스가 있으면 에이전트를 부른다.
 
-    30초마다 서비스별 에러율·p95 응답 시간 계산 → 2번 연속 기준 초과 → POST {AGENT_API_URL}/investigate
+    30초마다 서비스별 에러율·p95 응답 시간 계산 → 2번 연속 기준 초과 → 알람 프록시(/alerts) 또는 POST /investigate
 
 - 조회식은 대시보드(Headlamp 서비스 연결도)가 빨강·노랑을 정하는 것과 같다 (span_kind 가 SERVER, CONSUMER 인 스팬).
 - 기준은 대시보드 빨강과 같은 에러율 5%, p95 1500ms. 노랑(2%, 500ms)은 거짓 경보를 막으려고 경보하지 않는다.
@@ -119,10 +119,19 @@ def request_body(alert: s.Alert) -> dict:
     return {"alert": alert.model_dump(mode="json")}
 
 
-def http_post(api_url: str, timeout: float = 10) -> Post:
+def target_url() -> str:
+    """ALERT_PROXY_URL 이 있으면 알람 프록시(/alerts)로, 없으면 에이전트 서버(/investigate)로 바로 보낸다.
+    두 곳 모두 같은 {"alert": {...}} 모양을 받는다."""
+    proxy = os.getenv("ALERT_PROXY_URL", "").strip()
+    if proxy:
+        return f"{proxy.rstrip('/')}/alerts"
+    return f"{os.environ['AGENT_API_URL'].rstrip('/')}/investigate"
+
+
+def http_post(url: str, timeout: float = 10) -> Post:
     def post(alert: s.Alert) -> None:
         request = urllib.request.Request(
-            f"{api_url.rstrip('/')}/investigate",
+            url,
             data=json.dumps(request_body(alert)).encode(),
             headers={"Content-Type": "application/json"},
             method="POST",
@@ -134,18 +143,18 @@ def http_post(api_url: str, timeout: float = 10) -> Post:
 
 
 def main() -> None:
-    """환경 변수: PROMETHEUS_URL(필수, tools/prometheus.py 참고), AGENT_API_URL(필수),
+    """환경 변수: PROMETHEUS_URL(필수, tools/prometheus.py 참고), ALERT_PROXY_URL 또는 AGENT_API_URL(둘 중 하나 필수),
     WATCH_INTERVAL(초, 기본 30), WATCH_ERR_LIMIT(기본 0.05), WATCH_P95_MS(기본 1500)"""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    api = os.environ["AGENT_API_URL"]
+    url = target_url()
     interval = float(os.getenv("WATCH_INTERVAL", "30"))
     watcher = Watcher(
         prometheus.resolve_fetch(None),
-        http_post(api),
+        http_post(url),
         err_limit=float(os.getenv("WATCH_ERR_LIMIT", "0.05")),
         p95_limit_ms=float(os.getenv("WATCH_P95_MS", "1500")),
     )
-    log.info("감시 시작: %s초마다, 알림은 %s/investigate", interval, api)
+    log.info("감시 시작: %s초마다, 알림은 %s", interval, url)
     while True:
         watcher.check(datetime.now(UTC))
         time.sleep(interval)

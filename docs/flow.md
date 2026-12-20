@@ -31,7 +31,7 @@ flowchart LR
 | 칸 | 담당 | 파일 |
 |---|---|---|
 | 감시 프로그램 | B | `agent/watcher.py` |
-| 알람 프록시 | B | `agent/alert_proxy.py` (작업 중) |
+| 알람 프록시 | B | `agent/alert_proxy.py` |
 | agent(service) | B | `agent/agents/service.py`, `agent/prompts/service.md` |
 | agent(dependency) | C | `agent/agents/dependency.py` |
 | agent(infra) | D | `agent/agents/infra.py` |

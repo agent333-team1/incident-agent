@@ -112,3 +112,11 @@ def test_alert_body_matches_team_contract():
     assert set(body) == {"alert"}
     assert set(body["alert"]) == {"source", "service", "rule", "value", "fired_at"}
     assert body["alert"]["fired_at"].endswith("Z") or "+" in body["alert"]["fired_at"]
+
+
+def test_target_url_prefers_proxy(monkeypatch):
+    monkeypatch.setenv("AGENT_API_URL", "http://agent:8000/")
+    monkeypatch.delenv("ALERT_PROXY_URL", raising=False)
+    assert watcher.target_url() == "http://agent:8000/investigate"
+    monkeypatch.setenv("ALERT_PROXY_URL", "http://proxy:8010")
+    assert watcher.target_url() == "http://proxy:8010/alerts"
