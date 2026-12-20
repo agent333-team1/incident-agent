@@ -163,6 +163,41 @@ class EnabledTest(unittest.TestCase):
             self.assertFalse(infra.enabled())
 
 
+class BrokenClient:
+    """처음 몇 번은 정해 둔 응답을 주고, 그다음엔 OpenAI 호출이 실패한 것처럼 예외를 낸다."""
+
+    def __init__(self, *responses, error: Exception):
+        self.responses = list(responses)
+        self.error = error
+
+    async def create(self, **kwargs):
+        if self.responses:
+            return self.responses.pop(0)
+        raise self.error
+
+
+class AICallFailureTest(unittest.TestCase):
+    """OpenAI 호출이 실패해도(네트워크, 키 오류, 한도 초과) 인프라 담당만 '확인 못 함'으로 끝나야 한다"""
+
+    def test_failure_on_first_call(self):
+        report, calls, events = run(BrokenClient(error=RuntimeError("401 Unauthorized")))
+        self.assertEqual(calls, 0)
+        self.assertEqual([type(e) for e in events], [s.AgentStarted, s.AgentDone])
+        self.assertEqual(report.suspects, [])
+        self.assertTrue(any("인프라 AI 호출 실패" in u for u in report.unknowns))
+
+    def test_failure_after_tool_call_keeps_events_paired(self):
+        client = BrokenClient(
+            tool_call("get_pod_events", thought="재시작 확인", namespace="otel-demo", start=START, end=END, pod=None),
+            error=TimeoutError("timed out"),
+        )
+        report, calls, events = run(client)
+        self.assertEqual(calls, 1)
+        # 시작 → 도구 호출 → 도구 결과 → 끝. 화면에 '조사 중'으로 멈춰 있는 담당이 없어야 한다
+        self.assertEqual([type(e) for e in events], [s.AgentStarted, s.ToolCall, s.ToolResult, s.AgentDone])
+        self.assertTrue(any("인프라 AI 호출 실패" in u for u in report.unknowns))
+
+
 class GraphTest(unittest.TestCase):
     """LangGraph 뼈대 안에서 인프라 담당만 진짜 AI(가짜 응답)로 돌려도 조사가 끝까지 가는지"""
 
@@ -195,6 +230,30 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(infra_done[0].report.conclusion, REPORT["conclusion"])
         self.assertIsInstance(events[-1], s.Finished)
         self.assertEqual(events[-1].outcome, "recovered")
+
+    def test_infra_ai_failure_does_not_fail_investigation(self):
+        import graph
+
+        real_run = infra.run
+
+        async def run_broken(alert, scope, write, **kw):
+            return await real_run(alert, scope, write, client=BrokenClient(error=RuntimeError("rate limit")), model="test")
+
+        async def approve(round):
+            return s.ApprovalRequest(round=round, decision="approved")
+
+        async def go():
+            return [e async for e in graph.run(s.StartRequest(), approve)]
+
+        with mock.patch.object(infra, "enabled", return_value=True), \
+             mock.patch.object(infra, "run", run_broken), \
+             mock.patch.object(fake, "DELAY", 0), mock.patch.object(fake, "MINUTE", 0):
+            events = asyncio.run(go())
+
+        self.assertIsInstance(events[-1], s.Finished)
+        self.assertNotEqual(events[-1].outcome, "failed")
+        infra_done = [e for e in events if isinstance(e, s.AgentDone) and e.report.agent == "infra"]
+        self.assertEqual(len(infra_done), 1)
 
 
 if __name__ == "__main__":
