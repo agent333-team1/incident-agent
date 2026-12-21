@@ -3,11 +3,14 @@ import logging
 import os
 from datetime import datetime, timezone
 from itertools import count
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
+import fake
 import graph
 import schemas as s
 
@@ -29,6 +32,8 @@ numbers = count(1)
 class Investigation:
     def __init__(self, run_id: str, request: s.StartRequest):
         self.id = run_id
+        self.started_at = datetime.now(timezone.utc)
+        self.alert = request.alert or fake.ALERT  # 비어 있으면 그래프와 같은 예시 알림을 쓴다
         self.events: list[s.Event] = []
         self.finished = False
         self.changed = asyncio.Condition()
@@ -53,6 +58,22 @@ class Investigation:
             log.exception("조사 실패 %s", self.id)
             await self.add(s.Finished(at=datetime.now(timezone.utc), outcome="failed", message="조사 중 오류가 났습니다"))
 
+    def summary(self) -> "InvestigationSummary":
+        last = self.events[-1] if self.events else None
+        if self.finished:
+            status = "finished"
+        elif self.waiting and not self.waiting[1].done():
+            status = "waiting_approval"
+        else:
+            status = "running"
+        return InvestigationSummary(
+            run_id=self.id,
+            alert=self.alert,
+            started_at=self.started_at,
+            status=status,
+            outcome=last.outcome if isinstance(last, s.Finished) else None,
+        )
+
     async def wait_approval(self, round: int) -> s.ApprovalRequest:
         if not self.waiting or self.waiting[0] != round:
             raise RuntimeError(f"{round}번째 승인 요청을 보내지 않고 답을 기다렸습니다")
@@ -70,6 +91,16 @@ class Investigation:
                     await self.changed.wait_for(lambda: len(self.events) > after)
             except TimeoutError:
                 yield ": 연결 유지\n\n"
+
+
+class InvestigationSummary(BaseModel):
+    """조사 목록의 한 줄. 화면 첫 페이지가 쓴다 (이슈 #12)."""
+
+    run_id: str
+    alert: s.Alert
+    started_at: datetime
+    status: Literal["running", "waiting_approval", "finished"]
+    outcome: Literal["recovered", "manual", "uncertain", "failed"] | None
 
 
 def find(run_id: str) -> Investigation:
@@ -91,6 +122,12 @@ async def start(request: s.StartRequest) -> s.StartResponse:
     while len(investigations) > MAX_KEPT:
         investigations.pop(next(iter(investigations))).task.cancel()
     return s.StartResponse(run_id=run_id, status_url=f"/status/{run_id}")
+
+
+@app.get("/investigations")
+def list_investigations() -> list[InvestigationSummary]:
+    """서버가 들고 있는 조사를 최근 것부터 돌려준다. 감시 프로그램이 시작한 조사도 여기서 보인다."""
+    return [found.summary() for found in reversed(investigations.values())]
 
 
 @app.get(
