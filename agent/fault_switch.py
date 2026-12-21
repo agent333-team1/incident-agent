@@ -20,6 +20,7 @@
   FAULT_NAMESPACE      기본 otel-demo
   FAULT_AUTO_OFF_SEC   기본 600
   FAULT_CORS_ORIGINS   쉼표로 구분. 기본 *
+  AGENT_API_URL        선택. 있으면 장애를 켤 때 router(POST /investigate)로 조사를 바로 시작시킨다 (#28)
   KUBERNETES_SERVICE_HOST/PORT  파드 안에서는 쿠버네티스가 넣어 준다. 토큰과 CA 는 서비스 계정 파일을 쓴다
 """
 
@@ -33,7 +34,7 @@ import time
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import Callable, Protocol
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -48,6 +49,7 @@ class Fault:
     flag: str | None = None  # 플래그로 내는 장애
     variant: str | None = None  # 켤 때 값 (끌 때는 off)
     deploy: str | None = None  # 파드 0개로 내는 장애
+    symptom: str = "frontend"  # router 에 알릴 서비스: 정답이 아니라 처음 증상이 보이는 곳 (평가셋 관찰)
 
     def is_on(self, flags: dict[str, str], replicas: dict[str, int]) -> bool:
         if self.flag:
@@ -57,18 +59,18 @@ class Fault:
 
 # id 는 평가셋(#19) 정답지 이름과 같다
 FAULTS: dict[str, Fault] = {f.id: f for f in [
-    Fault("payment-failure", "결제 실패", flag="paymentFailure", variant="50%"),
-    Fault("payment-unreachable", "결제 서버 연결 불가", flag="paymentUnreachable", variant="on"),
-    Fault("payment-down", "결제 서버 꺼짐", deploy="payment"),
+    Fault("payment-failure", "결제 실패", flag="paymentFailure", variant="50%", symptom="checkout"),
+    Fault("payment-unreachable", "결제 서버 연결 불가", flag="paymentUnreachable", variant="on", symptom="checkout"),
+    Fault("payment-down", "결제 서버 꺼짐", deploy="payment", symptom="checkout"),
     Fault("product-catalog-lock", "상품 조회 지연", flag="productCatalogLockContention", variant="on"),
     Fault("product-catalog-failure", "상품 조회 실패", flag="productCatalogFailure", variant="on"),
-    Fault("cart-failure", "장바구니 실패", flag="cartFailure", variant="50%"),
+    Fault("cart-failure", "장바구니 실패", flag="cartFailure", variant="50%", symptom="checkout"),
     Fault("ad-failure", "광고 실패", flag="adFailure", variant="on"),
     Fault("recommendation-cache", "추천 캐시 누수", flag="recommendationCacheFailure", variant="on"),
-    Fault("kafka-queue", "주문 큐 지연", flag="kafkaQueueProblems", variant="5sec"),
-    Fault("kafka-consumer-dead", "주문 소비 멈춤", flag="kafkaConsumerDead", variant="on"),
+    Fault("kafka-queue", "주문 큐 지연", flag="kafkaQueueProblems", variant="5sec", symptom="checkout"),
+    Fault("kafka-consumer-dead", "주문 소비 멈춤", flag="kafkaConsumerDead", variant="on", symptom="checkout"),
     Fault("traffic-flood", "요청 폭주", flag="loadGeneratorFloodHomepage", variant="on"),
-    Fault("db-down", "DB 죽이기", deploy="astronomy-db"),
+    Fault("db-down", "DB 죽이기", deploy="astronomy-db", symptom="product-catalog"),
 ]}
 
 
@@ -89,8 +91,9 @@ def now() -> str:
 class Switchboard:
     """장애를 한 번에 하나만 켜고, 일정 시간 뒤 끈다."""
 
-    def __init__(self, flags: Flags, scale: Scale, auto_off_sec: float = 600):
-        self.flags, self.scale, self.auto_off_sec = flags, scale, auto_off_sec
+    def __init__(self, flags: Flags, scale: Scale, auto_off_sec: float = 600,
+                 notify: Callable[[dict], str | None] | None = None):
+        self.flags, self.scale, self.auto_off_sec, self.notify = flags, scale, auto_off_sec, notify
         self.on_at: dict[str, str] = {}
         self.timers: dict[str, asyncio.Task] = {}
         self.lock = asyncio.Lock()
@@ -118,14 +121,27 @@ class Switchboard:
             others = [a for a in active if a != fault_id]
             if others:
                 raise HTTPException(409, f"이미 켜진 장애가 있어요: {', '.join(others)}")
+            run_id = None
             if fault_id not in active:
                 self._switch(fault, True)
                 self.on_at[fault_id] = now()
                 log.info("on %s", fault_id)
+                run_id = await self._notify(fault)
             self.on_at.setdefault(fault_id, now())
             if fault_id not in self.timers:
                 self.timers[fault_id] = asyncio.create_task(self._auto_off(fault_id))
-            return {"id": fault_id, "active": True, "on_at": self.on_at[fault_id]}
+            return {"id": fault_id, "active": True, "on_at": self.on_at[fault_id], "run_id": run_id}
+
+    async def _notify(self, fault: Fault) -> str | None:
+        """router 에 조사를 바로 시작시킨다. 실패해도 장애는 켜진 채로 둔다."""
+        if not self.notify:
+            return None
+        alert = {"source": "manual", "service": fault.symptom, "rule": "manual", "value": "장애 UI 조사 요청", "fired_at": now()}
+        try:
+            return await asyncio.to_thread(self.notify, alert)
+        except Exception as error:
+            log.warning("router 알림 실패 (%s): %s", fault.id, error)
+            return None
 
     async def _auto_off(self, fault_id: str) -> None:
         await asyncio.sleep(self.auto_off_sec)
@@ -252,10 +268,24 @@ class KubeScale:
         self._call(name, "PATCH", {"spec": {"replicas": n}})
 
 
+def router_notify(agent_api_url: str) -> Callable[[dict], str | None]:
+    """POST <AGENT_API_URL>/investigate {"alert": ...} 를 보내고 run_id 를 돌려준다."""
+    url = agent_api_url.rstrip("/") + "/investigate"
+
+    def notify(alert: dict) -> str | None:
+        req = urllib.request.Request(url, data=json.dumps({"alert": alert}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r).get("run_id")
+
+    return notify
+
+
 def from_env() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     board = Switchboard(FlagdUi(os.getenv("FLAGD_UI_URL", "http://flagd.otel-demo.svc:4000")),
                         KubeScale(os.getenv("FAULT_NAMESPACE", "otel-demo")),
-                        auto_off_sec=float(os.getenv("FAULT_AUTO_OFF_SEC", "600")))
+                        auto_off_sec=float(os.getenv("FAULT_AUTO_OFF_SEC", "600")),
+                        notify=router_notify(api) if (api := os.getenv("AGENT_API_URL", "").strip()) else None)
     origins = [o.strip() for o in os.getenv("FAULT_CORS_ORIGINS", "*").split(",") if o.strip()]
     return create_app(board, os.getenv("FAULT_TOKEN", ""), origins)

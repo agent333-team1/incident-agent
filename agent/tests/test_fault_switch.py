@@ -155,3 +155,42 @@ class AutoOffTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NotifyTest(unittest.IsolatedAsyncioTestCase):
+    """장애를 켜면 router(POST /investigate)로 알림을 바로 보낸다 (#28)."""
+
+    async def test_on_sends_alert_with_symptom_service(self):
+        sent = []
+        board = fs.Switchboard(FakeFlags(), FakeScale(), notify=lambda a: sent.append(a) or "run-7")
+        r = await board.on("payment-failure")
+        self.assertEqual(r["run_id"], "run-7")
+        (alert,) = sent
+        self.assertEqual(set(alert), {"source", "service", "rule", "value", "fired_at"})
+        # 정답(payment)이 아니라 처음 증상이 보이는 서비스로 보낸다
+        self.assertEqual(alert["service"], "checkout")
+        self.assertEqual(alert["source"], "manual")
+        self.assertNotIn("결제", alert["value"])
+        await board.off("payment-failure")
+
+    async def test_already_on_does_not_resend(self):
+        sent = []
+        board = fs.Switchboard(FakeFlags(), FakeScale(), notify=lambda a: sent.append(a) or "r")
+        await board.on("ad-failure")
+        await board.on("ad-failure")
+        self.assertEqual(len(sent), 1)
+        await board.off("ad-failure")
+
+    async def test_notify_failure_still_turns_on(self):
+        def boom(_):
+            raise OSError("router 꺼짐")
+        flags = FakeFlags()
+        board = fs.Switchboard(flags, FakeScale(), notify=boom)
+        r = await board.on("ad-failure")
+        self.assertTrue(r["active"])
+        self.assertIsNone(r["run_id"])
+        self.assertEqual(flags.variants["adFailure"], "on")
+        await board.off("ad-failure")
+
+    def test_every_fault_has_symptom(self):
+        self.assertTrue(all(f.symptom for f in fs.FAULTS.values()))
