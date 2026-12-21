@@ -61,6 +61,7 @@ class AgentInput(TypedDict):
     started: float
     alert: dict  # 진짜 담당 AI 가 조사할 알림 (Alert)
     scope: dict  # router 가 정한 조사 범위 (Scope)
+    question: str | None  # 재조사 때 지휘관이 묻는 질문. 첫 조사에서는 None
 
 
 async def emit(events: list[s.Event], started: float | None = None) -> None:
@@ -99,7 +100,7 @@ async def router(state: State) -> Command:
     decision = next(e for e in events if isinstance(e, s.RouterDecision))
     scope = decision.scope.model_dump(mode="json")
     branches = [Send("agent", AgentInput(name=a, found=state["found"], started=state["started"],
-                                         alert=state["alert"], scope=scope))
+                                         alert=state["alert"], scope=scope, question=None))
                 for a in decision.agents]
     return Command(goto=[*branches, Send("extra_check", state)])
 
