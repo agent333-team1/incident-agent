@@ -167,6 +167,34 @@ export function statusUrl(runId: string) {
   return `${API_BASE}/status/${encodeURIComponent(runId)}`;
 }
 
+// ---- 조사 목록 ----
+// 감시 프로그램(#10)이 자동으로 시작한 조사도 화면에서 보려고 이슈 #12 에서 요청한 창구.
+// 아직 서버에 없어서, 서버가 404 를 주면 예시 목록(fakeInvestigations.ts)을 대신 보여 준다.
+// 창구가 생기면 이 파일은 고치지 않아도 진짜 목록으로 바뀐다.
+
+export type InvestigationStatus = "running" | "waiting_approval" | "finished";
+export type Outcome = EventOf<"finished">["outcome"];
+
+export type InvestigationSummary = {
+  run_id: string;
+  alert: Alert;
+  started_at: string;
+  status: InvestigationStatus;
+  outcome: Outcome | null;
+  /** 누가 시작했는지. 서버에 아직 없는 칸이라 비어 있을 수 있다 (이슈 #12 의 선택 요청) */
+  trigger?: "manual" | "watcher";
+};
+
+export async function listInvestigations(): Promise<{ items: InvestigationSummary[]; example: boolean }> {
+  const res = await fetch(`${API_BASE}/investigations`, { cache: "no-store" });
+  if (res.status === 404 || res.status === 405) {
+    const { exampleInvestigations } = await import("./fakeInvestigations");
+    return { items: exampleInvestigations(), example: true };
+  }
+  if (!res.ok) throw new ApiError(res.status, `조사 목록을 불러오지 못했어요 (${res.status})`);
+  return { items: (await res.json()) as InvestigationSummary[], example: false };
+}
+
 // ---- 시각 표시 ----
 
 /** "2026-12-17T14:07:00+09:00" → "14:07" (보는 사람의 시간대) */
