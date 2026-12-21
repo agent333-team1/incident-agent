@@ -1,62 +1,149 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Btn, Card, DemoNote, PageHead, PlanBox } from "@/components/ui";
+import { useEffect, useState } from "react";
+import { Btn, Card, DemoNote, LinkBtn, PageHead, PlanBox } from "@/components/ui";
 import { HoldButton, WaitTimer } from "@/components/HoldButton";
-
-const OPTIONS = ["디스크 증설", "배포 롤백", "결제 API 타임아웃·우회 경로", "서비스 재시작"];
+import { NoRun, Waiting } from "@/components/RunState";
+import { hm } from "@/lib/agent";
+import { useRun } from "@/lib/run";
 
 export default function ApprovalPage() {
   const router = useRouter();
+  const { runId, all, last, approve } = useRun();
   const [reason, setReason] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<{ round: 1 | 2; decision: "approved" | "rejected" } | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0); // 실패하면 길게 누르기 버튼을 처음 상태로 되돌린다
+
+  const requests = all("approval_requested");
+  const decisions = all("approval_decided");
+  const request = requests[requests.length - 1];
+  const decided = request && decisions.find((d) => d.round === request.round);
+
+  // 이 화면에서 누른 답이 서버에 반영되면 다음 화면으로 넘어간다
+  useEffect(() => {
+    if (!sent || !decided || decided.round !== sent.round) return;
+    if (decided.decision === "approved") router.push("/recovery");
+    else if (decided.round === 2) router.push("/report");
+  }, [sent, decided, router]);
+
+  if (!runId) return <NoRun />;
+  if (!request) {
+    if (last("cause_uncertain"))
+      return <Waiting text="원인을 정하지 못해 복구안이 없어요. 사람에게 넘겼습니다." back={{ href: "/report", label: "보고서 보기" }} />;
+    return <Waiting text="지휘관이 복구안을 준비하는 중이에요…" back={{ href: "/analysis", label: "원인 분석 보기" }} />;
+  }
+
+  const cause = last("analysis_done")?.diagnosis.cause;
+  const firstRejected = request.round === 2 ? decisions.find((d) => d.round === 1) : undefined;
+  const firstPlan = request.round === 2 ? requests.find((r) => r.round === 1)?.plan : undefined;
+  const waiting = !decided && !sending && sent?.round !== request.round;
+
+  const answer = async (decision: "approved" | "rejected") => {
+    setError("");
+    setSending(true);
+    try {
+      await approve(request.round, decision, decision === "rejected" ? reason.trim() : "");
+      setSent({ round: request.round, decision });
+      setReason("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "보내지 못했어요");
+      setAttempt((a) => a + 1);
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <div>
       <PageHead
-        eyebrowExtra={<WaitTimer />}
-        eyebrow="복구 승인 대기 중"
-        sub="에이전트는 여기서 멈추고 사람의 승인을 기다린다. 승인 없이는 아무것도 실행하지 않는다."
+        eyebrowExtra={waiting ? <WaitTimer /> : undefined}
+        eyebrow={
+          decided
+            ? decided.decision === "approved"
+              ? "승인됨 · 복구 실행 중"
+              : "반려됨"
+            : request.round === 2
+              ? "대안 승인 대기 중 · 2차 (마지막) 승인 요청"
+              : "복구 승인 대기 중"
+        }
+        sub={
+          request.round === 2
+            ? "1차 반려 사유를 반영해 에이전트가 대안을 냈다. 이번에도 반려하면 수동 대응으로 넘어간다."
+            : "에이전트는 여기서 멈추고 사람의 승인을 기다린다. 승인 없이는 아무것도 실행하지 않는다."
+        }
       />
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_340px]">
         <Card>
-          <h2 className="mb-4 text-xs font-bold">추천 복구안</h2>
+          {firstRejected && firstPlan && (
+            <div className="mb-6 rounded-md border border-dashed border-slate-400 p-4 text-sm leading-6">
+              <b>1차 반려됨 · {hm(firstRejected.at)}</b>
+              <p className="text-slate-700">
+                반려한 안: <s>{firstPlan.title}</s>
+              </p>
+              <p className="text-slate-700">사유: “{firstRejected.reason || "사유 없음"}”</p>
+            </div>
+          )}
+          <h2 className="mb-4 text-xs font-bold">{request.round === 2 ? "대안 복구안" : "추천 복구안"}</h2>
           <PlanBox
-            title="db-1 오래된 로그 정리로 디스크 공간 확보"
-            effect="디스크 약 60%로 내려가고 쓰기 재개"
-            risk="지울 로그 범위를 잘못 잡으면 필요한 기록 손실"
-            undo="정리 전 목록 백업 [방법은 팀이 정할 것]"
-            footer="과거 사례 [예시 날짜] “주문 DB 디스크 가득 참” 때 같은 방법으로 복구됐다"
+            title={request.plan.title}
+            effect={request.plan.effect}
+            risk={request.plan.risk}
+            undo={request.plan.undo}
+            footer={`고른 이유: ${request.plan.reason}`}
           />
-          <p className="mt-6 text-sm font-bold">다른 선택지 (복구 메뉴)</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {OPTIONS.map((o) => (
-              <span
-                key={o}
-                className="rounded-full border border-slate-400 px-3 py-1 text-sm"
-              >
-                {o}
-              </span>
-            ))}
-          </div>
-          <p className="mt-6 text-sm font-bold">반려 사유 (반려할 때만)</p>
-          <textarea
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="예: 로그 보관 기간 규정 때문에 삭제 불가"
-            className="mt-2 h-24 w-full resize-none rounded-md border border-slate-400 p-3 text-sm"
-          />
-          <div className="mt-4 flex gap-3">
-            <HoldButton onConfirm={() => router.push("/recovery")}>
-              승인하고 실행 (길게 누르기)
-            </HoldButton>
-            <Btn variant="outline" onClick={() => router.push("/approval/alt")}>
-              반려
-            </Btn>
-          </div>
-          <p className="mt-3 text-xs text-slate-500">
-            되돌리기 어려운 조치라 <b>1초간 길게 눌러야</b> 실행됩니다. (실수 방지)
-          </p>
+          {request.other_options.length > 0 && (
+            <>
+              <p className="mt-6 text-sm font-bold">다른 선택지</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {request.other_options.map((o) => (
+                  <span key={o} className="rounded-full border border-slate-400 px-3 py-1 text-sm">
+                    {o}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
+
+          {decided ? (
+            <div className="mt-6 rounded-md border border-slate-300 p-4 text-sm">
+              <b>{decided.decision === "approved" ? "승인했어요" : "반려했어요"}</b> · {hm(decided.at)}
+              {decided.reason && <p className="mt-1 text-slate-600">사유: {decided.reason}</p>}
+              <div className="mt-3">
+                {decided.decision === "approved" ? (
+                  <LinkBtn href="/recovery">복구 확인 보기 →</LinkBtn>
+                ) : decided.round === 2 ? (
+                  <LinkBtn href="/report">수동 대응 · 보고서 보기 →</LinkBtn>
+                ) : (
+                  <p className="text-slate-500">에이전트가 대안을 준비하는 중이에요…</p>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="mt-6 text-sm font-bold">반려 사유 (반려할 때만)</p>
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="예: 지금은 결제 설정을 건드릴 수 없음"
+                className="mt-2 h-24 w-full resize-none rounded-md border border-slate-400 p-3 text-sm"
+              />
+              <div className="mt-4 flex gap-3">
+                <HoldButton key={`${request.round}-${attempt}`} onConfirm={() => answer("approved")}>
+                  승인하고 실행 (길게 누르기)
+                </HoldButton>
+                <Btn variant="outline" disabled={sending} onClick={() => answer("rejected")}>
+                  {request.round === 2 ? "반려 · 수동 대응으로" : "반려"}
+                </Btn>
+              </div>
+              {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+              <p className="mt-3 text-xs text-slate-500">
+                되돌리기 어려운 조치라 <b>1초간 길게 눌러야</b> 실행됩니다. (실수 방지)
+              </p>
+            </>
+          )}
           <div className="mt-4">
             <DemoNote />
           </div>
@@ -67,11 +154,8 @@ export default function ApprovalPage() {
 
         <div>
           <h2 className="text-xs font-bold">메신저 알림</h2>
-          <p className="mt-2 text-sm text-slate-600">
-            회사가 쓰는 메신저에 따라 둘 중 하나로 보낸다
-          </p>
+          <p className="mt-2 text-sm text-slate-600">회사가 쓰는 메신저에 따라 둘 중 하나로 보낸다 (아직 연결 안 함)</p>
           <div className="mt-4 space-y-4">
-            <div className="animate-fade-up" style={{ animationDelay: "300ms" }}>
             <Card>
               <div className="flex justify-between text-sm">
                 <b>A. 버튼 있는 메신저</b>
@@ -80,29 +164,17 @@ export default function ApprovalPage() {
               <div className="mt-4 flex gap-3">
                 <span className="h-10 w-10 shrink-0 rounded border border-dashed border-slate-300" />
                 <div className="text-sm leading-6">
-                  <b>오류 대응 에이전트</b> <span className="text-slate-600">02:21</span>
-                  <p className="mt-2 font-bold">[P1] 주문 API 5xx 급증</p>
-                  <p>원인: db-1 디스크 가득 참</p>
-                  <p>복구안: 오래된 로그 정리</p>
+                  <b>오류 대응 에이전트</b> <span className="text-slate-600">{hm(request.at)}</span>
+                  {cause && <p className="mt-2">원인: {cause}</p>}
+                  <p>복구안: {request.plan.title}</p>
                   <div className="mt-3 flex gap-2">
-                    <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-white">
-                      승인
-                    </span>
-                    <span className="rounded-full border border-slate-400 px-3 py-1 text-xs">
-                      반려
-                    </span>
-                    <span className="rounded-full border border-slate-400 px-3 py-1 text-xs">
-                      자세히 보기
-                    </span>
+                    <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-white">승인</span>
+                    <span className="rounded-full border border-slate-400 px-3 py-1 text-xs">반려</span>
+                    <span className="rounded-full border border-slate-400 px-3 py-1 text-xs">자세히 보기</span>
                   </div>
                 </div>
               </div>
-              <p className="mt-3 text-xs leading-5 text-slate-600">
-                그 자리에서 바로 승인. 누른 사람이 승인 권한이 있는지 서버에서 확인
-              </p>
             </Card>
-            </div>
-            <div className="animate-fade-up" style={{ animationDelay: "700ms" }}>
             <Card>
               <div className="flex justify-between text-sm">
                 <b>B. 링크만 되는 곳</b>
@@ -111,19 +183,12 @@ export default function ApprovalPage() {
               <div className="mt-4 flex gap-3">
                 <span className="h-10 w-10 shrink-0 rounded border border-dashed border-slate-300" />
                 <div className="text-sm leading-6">
-                  <b>오류 대응 에이전트</b> <span className="text-slate-600">02:21</span>
-                  <p className="mt-2 font-bold">[P1] 주문 API 5xx 급증</p>
-                  <p>승인이 필요합니다</p>
-                  <a href="/approval" className="mt-2 inline-block text-slate-900 underline underline-offset-2">
-                    승인 화면 열기 →
-                  </a>
+                  <b>오류 대응 에이전트</b> <span className="text-slate-600">{hm(request.at)}</span>
+                  <p className="mt-2">승인이 필요합니다</p>
+                  <span className="mt-2 inline-block text-slate-900 underline underline-offset-2">승인 화면 열기 →</span>
                 </div>
               </div>
-              <p className="mt-3 text-xs leading-5 text-slate-600">
-                링크를 눌러 이 웹 승인 화면에서 승인
-              </p>
             </Card>
-            </div>
           </div>
           <p className="mt-4 text-sm leading-6 text-slate-600">
             승인의 본체는 이 웹 화면이다. 데모는 웹 화면만 쓰고 메신저는 나중에 연결한다.

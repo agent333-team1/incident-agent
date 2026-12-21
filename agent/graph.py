@@ -30,6 +30,7 @@ from langgraph.types import Command, Send, interrupt
 import fake
 import schemas as s
 from agents import commander as brain
+from agents import infra
 
 MAX_RETRIES = 2  # 재조사 최대 횟수 (화면과 같은 규칙)
 MAX_ROUNDS = 2  # 복구안을 내는 최대 횟수. 두 번 반려되면 사람에게 넘긴다
@@ -58,6 +59,8 @@ class AgentInput(TypedDict):
     name: s.AgentName
     found: bool
     started: float
+    alert: dict  # 진짜 담당 AI 가 조사할 알림 (Alert)
+    scope: dict  # router 가 정한 조사 범위 (Scope)
 
 
 async def emit(events: list[s.Event], started: float | None = None) -> None:
@@ -94,13 +97,18 @@ async def router(state: State) -> Command:
     events = fake.router(s.Alert(**state["alert"]))
     await emit(events, state["started"])
     decision = next(e for e in events if isinstance(e, s.RouterDecision))
-    branches = [Send("agent", AgentInput(name=a, found=state["found"], started=state["started"]))
+    scope = decision.scope.model_dump(mode="json")
+    branches = [Send("agent", AgentInput(name=a, found=state["found"], started=state["started"],
+                                         alert=state["alert"], scope=scope))
                 for a in decision.agents]
     return Command(goto=[*branches, Send("extra_check", state)])
 
 
 async def agent(inp: AgentInput) -> dict:
     """담당 AI 한 명. 세 명이 동시에 돈다."""
+    if inp["name"] == "infra" and infra.enabled():
+        report, calls = await infra.run(s.Alert(**inp["alert"]), s.Scope(**inp["scope"]), get_stream_writer())
+        return {"reports": [report.model_dump(mode="json")], "tool_calls": calls}
     events = fake.agent(inp["name"], inp["found"])
     await emit(events, inp["started"])
     done = events[-1]

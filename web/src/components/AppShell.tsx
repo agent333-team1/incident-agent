@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Check } from "lucide-react";
+import { RunProvider, useRun } from "@/lib/run";
 
 const STEPS = [
   { href: "/", label: "알림" },
@@ -14,6 +15,33 @@ const STEPS = [
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <RunProvider>
+      <Shell>{children}</Shell>
+    </RunProvider>
+  );
+}
+
+const CONNECTION = {
+  idle: { dot: "bg-slate-300", text: "조사 없음" },
+  connecting: { dot: "bg-amber-400 animate-pulse", text: "연결 중" },
+  open: { dot: "bg-emerald-500 animate-pulse", text: "받는 중" },
+  done: { dot: "bg-slate-400", text: "끝남" },
+  lost: { dot: "bg-red-500", text: "연결 끊김" },
+} as const;
+
+function RunBadge() {
+  const { runId, connection } = useRun();
+  const c = CONNECTION[connection];
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded border border-slate-300 px-1.5 py-0.5 text-[11px] text-slate-500">
+      <span className={`h-1.5 w-1.5 rounded-full ${c.dot}`} />
+      {runId ? `${runId} · ${c.text}` : "에이전트 서버 연결 전"}
+    </span>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const inHistory = pathname.startsWith("/history");
   const current = STEPS.findIndex((s) =>
@@ -31,9 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="text-[15px] font-semibold tracking-tight">
               오류 대응 에이전트
             </span>
-            <span className="rounded border border-slate-300 px-1.5 py-0.5 text-[11px] text-slate-500">
-              데모 · 가짜 데이터
-            </span>
+            <RunBadge />
           </div>
           <div className="flex items-center gap-7 text-[13px]">
             <nav className="flex gap-6">
