@@ -126,8 +126,8 @@ def make_llm(client=None, model: str | None = None) -> LLM:
     async def llm(messages: list[Message], tools: list[dict[str, Any]]) -> ToolRequest | FinalReport:
         nonlocal client
         client = client or default_client()
-        response = await client.create(model=model, messages=openai_messages(messages), tools=openai_tools(tools),
-                                       temperature=0)
+        # temperature 는 보내지 않는다. Claude(OpenAI 호환 창구) 최근 모델은 1 미만을 거절한다 (#25)
+        response = await client.create(model=model, messages=openai_messages(messages), tools=openai_tools(tools))
         message = response.choices[0].message
         if not message.tool_calls:
             return report_from_text(message.content or "")
