@@ -1,6 +1,6 @@
 """에러 감시 프로그램. Prometheus 의 스팬 지표를 주기적으로 보고, 기준을 넘은 서비스가 있으면 에이전트를 부른다.
 
-    30초마다 서비스별 에러율·p95 응답 시간 계산 → 2번 연속 기준 초과 → 알람 프록시(/alerts) 또는 POST /investigate
+    30초마다 서비스별 에러율·p95 응답 시간 계산 → 2번 연속 기준 초과 → POST /investigate (60초 안에 함께 울린 서비스는 한 사건으로 묶음)
 
 - 조회식은 대시보드(Headlamp 서비스 연결도)가 빨강·노랑을 정하는 것과 같다 (span_kind 가 SERVER, CONSUMER 인 스팬).
 - 기준은 대시보드 빨강과 같은 에러율 5%, p95 1500ms. 노랑(2%, 500ms)은 거짓 경보를 막으려고 경보하지 않는다.
@@ -68,10 +68,12 @@ class Watcher:
         min_rps: float = 0.02,  # ser9 실측: payment·checkout 은 초당 0.08 정도라 0.1 이면 놓친다
         need: int = 2,
         cooldown: timedelta = timedelta(minutes=10),
+        group_window: timedelta = timedelta(seconds=60),
     ):
         self.fetch, self.post = fetch, post
         self.limits = {"span_error_ratio": err_limit, "span_p95_latency": p95_limit_ms}
-        self.min_rps, self.need, self.cooldown = min_rps, need, cooldown
+        self.min_rps, self.need, self.cooldown, self.group_window = min_rps, need, cooldown, group_window
+        self.incident_at: datetime | None = None  # 마지막으로 보낸 사건의 시작 시각 (묶기 기준)
         self.streak: dict[tuple[str, str], int] = {}
         self.last_sent: dict[tuple[str, str], datetime] = {}
 
@@ -97,12 +99,18 @@ class Watcher:
                     continue
                 alert = s.Alert(source="prometheus", service=service, rule=rule, value=format_value(rule, value),
                                 fired_at=now)
+                # 묶기: 사건이 시작되고 group_window 안에 다른 서비스가 울리면 같은 사건으로 보고 보내지 않는다
+                if self.incident_at and now - self.incident_at < self.group_window:
+                    self.last_sent[key] = now
+                    log.info("같은 사건으로 묶음: %s %s = %s", service, rule, alert.value)
+                    continue
                 try:
                     self.post(alert)
                 except Exception as error:  # 쿨다운을 걸지 않아 다음 주기에 다시 보낸다
                     log.warning("에이전트 호출 실패 (%s %s): %s", service, rule, error)
                     continue
                 self.last_sent[key] = now
+                self.incident_at = now
                 sent.append(alert)
                 log.info("경보 보냄: %s %s = %s", service, rule, alert.value)
         # 지금 결과에 아예 없는 서비스는 연속이 끊긴 것으로 본다
@@ -120,11 +128,7 @@ def request_body(alert: s.Alert) -> dict:
 
 
 def target_url() -> str:
-    """ALERT_PROXY_URL 이 있으면 알람 프록시(/alerts)로, 없으면 에이전트 서버(/investigate)로 바로 보낸다.
-    두 곳 모두 같은 {"alert": {...}} 모양을 받는다."""
-    proxy = os.getenv("ALERT_PROXY_URL", "").strip()
-    if proxy:
-        return f"{proxy.rstrip('/')}/alerts"
+    """에이전트 서버의 router(POST /investigate)로 바로 보낸다. 알람 프록시는 거치지 않는다 (#28)."""
     return f"{os.environ['AGENT_API_URL'].rstrip('/')}/investigate"
 
 
@@ -143,7 +147,7 @@ def http_post(url: str, timeout: float = 10) -> Post:
 
 
 def main() -> None:
-    """환경 변수: PROMETHEUS_URL(필수, tools/prometheus.py 참고), ALERT_PROXY_URL 또는 AGENT_API_URL(둘 중 하나 필수),
+    """환경 변수: PROMETHEUS_URL(필수, tools/prometheus.py 참고), AGENT_API_URL(필수, 예: https://agent-api.sunghoyaaa.com),
     WATCH_INTERVAL(초, 기본 30), WATCH_ERR_LIMIT(기본 0.05), WATCH_P95_MS(기본 1500)"""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     url = target_url()
