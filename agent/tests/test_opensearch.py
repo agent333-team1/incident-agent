@@ -164,6 +164,58 @@ class GetLogsTests(unittest.TestCase):
         out = opensearch.get_logs("frontend", START, END, search=many)
         self.assertIn("10000건 이상", out.summary)
 
+    def test_query_asks_first_and_last_time_of_all_matches(self):
+        query = opensearch.build_query("frontend", START, END, severity="error")
+        self.assertEqual(query["aggs"], {"first_at": {"min": {"field": "@timestamp"}},
+                                         "last_at": {"max": {"field": "@timestamp"}}})
+
+    def test_truncated_result_shows_first_and_last_time(self):
+        # 최근 100건만 가져와도 처음 에러가 언제 났는지 알 수 있어야 한다 (원인은 증상보다 먼저 나타난다)
+        first = datetime(2026, 12, 18, 22, 3, 1, 500000, tzinfo=UTC)
+
+        def many(query):
+            response = sample_search(query)
+            response["hits"]["total"] = {"value": 10000, "relation": "gte"}
+            response["aggregations"] = {
+                "first_at": {"value": first.timestamp() * 1000, "value_as_string": "2026-12-18T22:03:01.500Z"},
+                "last_at": {"value": None, "value_as_string": "2026-12-18T22:59:59.000Z"},  # value 가 없으면 글자로 읽는다
+            }
+            return response
+
+        out = opensearch.get_logs("frontend", START, END, search=many)
+        self.assertEqual(out.status, "ok")
+        self.assertIn("첫 로그는 2026-12-18T22:03:01.500Z", out.summary)
+        self.assertIn("마지막 로그는 2026-12-18T22:59:59.000Z", out.summary)
+
+    def test_first_and_last_time_only_when_truncated(self):
+        def complete(query):
+            response = sample_search(query)
+            response["hits"]["total"] = {"value": 3, "relation": "eq"}  # 가져온 3건이 전부다
+            response["aggregations"] = {"first_at": {"value": START.timestamp() * 1000},
+                                        "last_at": {"value": END.timestamp() * 1000}}
+            return response
+
+        out = opensearch.get_logs("frontend", START, END, search=complete)
+        self.assertNotIn("첫 로그", out.summary)  # 기록 자체에 시각이 다 있으니 반복하지 않는다
+
+    def test_missing_or_broken_aggregation_is_not_an_error(self):
+        def with_aggs(aggs):
+            def search(query):
+                response = sample_search(query)
+                response["hits"]["total"] = {"value": 500, "relation": "eq"}
+                if aggs is not None:
+                    response["aggregations"] = aggs
+                return response
+            return search
+
+        for aggs in (None, "x", {}, {"first_at": {"value": None}, "last_at": {"value": None}},
+                     {"first_at": {"value": "어제"}, "last_at": {"value": True}},
+                     {"first_at": {"value": 1e30}, "last_at": {"value_as_string": "시각 아님"}}):
+            out = opensearch.get_logs("frontend", START, END, search=with_aggs(aggs))
+            self.assertEqual(out.status, "ok", aggs)
+            self.assertIn("500건", out.summary)
+            self.assertNotIn("첫 로그", out.summary, aggs)
+
     def test_empty_result_is_not_an_error(self):
         out = opensearch.get_logs("frontend", START, END, search=empty_search)
         self.assertEqual(out.status, "empty")
