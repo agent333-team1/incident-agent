@@ -1,0 +1,56 @@
+# 장애 스위치 서버 (네임스페이스 incident-agent, 이슈 #24). 코드는 ConfigMap fault-switch-code, 토큰은 Secret fault-switch-token (deploy-faults.sh 가 만든다).
+# 권한: otel-demo 의 payment, astronomy-db 복제 수 읽기·바꾸기만. 플래그는 flagd-ui 창구(권한 필요 없음)로 바꾼다.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: fault-switch, namespace: incident-agent}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: fault-switch, namespace: otel-demo}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [payment, astronomy-db]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: fault-switch, namespace: otel-demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: fault-switch}
+subjects: [{kind: ServiceAccount, name: fault-switch, namespace: incident-agent}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: fault-switch, namespace: incident-agent}
+spec:
+  selector: {app: fault-switch}
+  ports: [{port: 8001, targetPort: 8001}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fault-switch, namespace: incident-agent}
+spec:
+  replicas: 1  # 켜진 장애와 자동 끄기 타이머를 한 곳에서만 가진다
+  selector: {matchLabels: {app: fault-switch}}
+  template:
+    metadata: {labels: {app: fault-switch}}
+    spec:
+      serviceAccountName: fault-switch
+      containers:
+        - name: server
+          image: python:3.12-slim
+          workingDir: /app
+          command: [sh, -c, "pip install -q --no-cache-dir fastapi==0.168.1 uvicorn==0.58.0 && exec uvicorn fault_switch:from_env --factory --host 0.0.0.0 --port 8001"]
+          env:
+            - {name: FLAGD_UI_URL, value: "http://flagd.otel-demo.svc:4000"}
+            - {name: FAULT_NAMESPACE, value: otel-demo}
+            - {name: FAULT_AUTO_OFF_SEC, value: "600"}
+            - {name: FAULT_TOKEN, valueFrom: {secretKeyRef: {name: fault-switch-token, key: token}}}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+          ports: [{containerPort: 8001}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8001}, periodSeconds: 10}
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+          volumeMounts: [{name: code, mountPath: /app}]
+      volumes:
+        - name: code
+          configMap: {name: fault-switch-code}

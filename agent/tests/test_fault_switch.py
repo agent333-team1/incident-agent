@@ -1,0 +1,151 @@
+"""장애 스위치 서버(fault_switch.py) 시험. 진짜 flagd, 쿠버네티스 대신 가짜 창구로 돌린다."""
+
+import asyncio
+import unittest
+
+from fastapi.testclient import TestClient
+
+import fault_switch as fs
+
+TOKEN = "test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+class FakeFlags:
+    def __init__(self):
+        self.variants = {f.flag: "off" for f in fs.FAULTS.values() if f.flag}
+
+    def read(self) -> dict[str, str]:
+        return dict(self.variants)
+
+    def set(self, flag: str, variant: str) -> None:
+        self.variants[flag] = variant
+
+
+class FakeScale:
+    def __init__(self):
+        self.replicas = {f.deploy: 1 for f in fs.FAULTS.values() if f.deploy}
+
+    def get(self, name: str) -> int:
+        return self.replicas[name]
+
+    def set(self, name: str, n: int) -> None:
+        self.replicas[name] = n
+
+
+def make(auto_off_sec: float = 600):
+    flags, scale = FakeFlags(), FakeScale()
+    board = fs.Switchboard(flags, scale, auto_off_sec=auto_off_sec)
+    return TestClient(fs.create_app(board, token=TOKEN)), flags, scale
+
+
+class FaultSwitchTest(unittest.TestCase):
+    def test_twelve_faults(self):
+        self.assertEqual(len(fs.FAULTS), 12)
+        self.assertNotIn("normal", fs.FAULTS)
+
+    def test_list(self):
+        client, _, _ = make()
+        r = client.get("/faults", headers=AUTH)
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(len(body), 12)
+        first = next(f for f in body if f["id"] == "payment-failure")
+        self.assertEqual(first, {"id": "payment-failure", "name": "결제 실패", "active": False, "on_at": None})
+
+    def test_token_required(self):
+        client, _, _ = make()
+        self.assertEqual(client.get("/faults").status_code, 401)
+        self.assertEqual(client.get("/faults", headers={"Authorization": "Bearer wrong"}).status_code, 401)
+        self.assertEqual(client.post("/faults/ad-failure/on").status_code, 401)
+
+    def test_flag_on_off(self):
+        client, flags, _ = make()
+        r = client.post("/faults/payment-failure/on", headers=AUTH)
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["active"])
+        self.assertTrue(r.json()["on_at"].endswith("Z"))
+        self.assertEqual(flags.variants["paymentFailure"], "50%")
+        listed = {f["id"]: f for f in client.get("/faults", headers=AUTH).json()}
+        self.assertTrue(listed["payment-failure"]["active"])
+
+        r = client.post("/faults/payment-failure/off", headers=AUTH)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["active"], False)
+        self.assertTrue(r.json()["off_at"].endswith("Z"))
+        self.assertEqual(flags.variants["paymentFailure"], "off")
+
+    def test_scale_on_off(self):
+        client, _, scale = make()
+        client.post("/faults/db-down/on", headers=AUTH)
+        self.assertEqual(scale.replicas["astronomy-db"], 0)
+        client.post("/faults/db-down/off", headers=AUTH)
+        self.assertEqual(scale.replicas["astronomy-db"], 1)
+
+    def test_unknown_404(self):
+        client, _, _ = make()
+        self.assertEqual(client.post("/faults/normal/on", headers=AUTH).status_code, 404)
+        self.assertEqual(client.post("/faults/nope/off", headers=AUTH).status_code, 404)
+
+    def test_one_at_a_time_409(self):
+        client, flags, _ = make()
+        client.post("/faults/db-down/on", headers=AUTH)
+        r = client.post("/faults/ad-failure/on", headers=AUTH)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("db-down", r.json()["detail"])
+        self.assertEqual(flags.variants["adFailure"], "off")
+
+    def test_same_on_twice_is_ok(self):
+        client, _, _ = make()
+        first = client.post("/faults/ad-failure/on", headers=AUTH).json()
+        again = client.post("/faults/ad-failure/on", headers=AUTH)
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.json()["on_at"], first["on_at"])
+
+    def test_active_seen_from_real_state(self):
+        # 서버 밖에서 켠 장애도 켜진 것으로 보고, 다른 장애를 막는다
+        client, flags, _ = make()
+        flags.variants["cartFailure"] = "25%"
+        listed = {f["id"]: f for f in client.get("/faults", headers=AUTH).json()}
+        self.assertTrue(listed["cart-failure"]["active"])
+        self.assertEqual(client.post("/faults/ad-failure/on", headers=AUTH).status_code, 409)
+
+    def test_reset(self):
+        client, flags, scale = make()
+        flags.variants["adFailure"] = "on"
+        scale.replicas["payment"] = 0
+        r = client.post("/faults/reset", headers=AUTH)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"active": []})
+        self.assertTrue(all(v == "off" for v in flags.variants.values()))
+        self.assertTrue(all(n == 1 for n in scale.replicas.values()))
+
+    def test_health_without_token(self):
+        client, _, _ = make()
+        self.assertEqual(client.get("/healthz").status_code, 200)
+
+
+class AutoOffTest(unittest.IsolatedAsyncioTestCase):
+    async def test_auto_off(self):
+        flags, scale = FakeFlags(), FakeScale()
+        board = fs.Switchboard(flags, scale, auto_off_sec=0.05)
+        await board.on("ad-failure")
+        self.assertEqual(flags.variants["adFailure"], "on")
+        await asyncio.sleep(0.2)
+        self.assertEqual(flags.variants["adFailure"], "off")
+
+    async def test_off_cancels_timer(self):
+        flags, scale = FakeFlags(), FakeScale()
+        board = fs.Switchboard(flags, scale, auto_off_sec=0.2)
+        await board.on("ad-failure")
+        await asyncio.sleep(0.12)
+        await board.off("ad-failure")
+        await board.on("cart-failure")
+        await asyncio.sleep(0.12)
+        # ad 타이머(0.2초)가 남아 있으면 이때 cart 까지 꺼 버린다. cart 는 아직 켜져 있어야 한다
+        self.assertEqual(flags.variants["cartFailure"], "50%")
+        await board.off("cart-failure")
+
+
+if __name__ == "__main__":
+    unittest.main()
