@@ -76,3 +76,10 @@ def test_history_is_converted_to_openai_tool_messages():
     assert assistant["tool_calls"][0]["function"]["name"] == "get_trace"
     assert json.loads(assistant["tool_calls"][0]["function"]["arguments"]) == {"thought": "t", "trace_id": "ab"}
     assert tool["tool_call_id"] == assistant["tool_calls"][0]["id"]
+
+
+def test_no_sampling_params_for_claude():
+    # Claude 4.7 이후 모델은 1보다 작은 temperature, 기본값이 아닌 top_p 를 400 으로 거절한다 (#25)
+    client = FakeClient(tool_call("search_traces", {"thought": "본다", "service": "checkout"}))
+    run(client)
+    assert "temperature" not in client.calls[0] and "top_p" not in client.calls[0]
