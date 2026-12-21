@@ -79,7 +79,7 @@ function Message({ m }: { m: Line }) {
 
 const WIDTH: Record<Confidence, number> = { high: 90, medium: 60, low: 30 };
 
-type Hypothesis = { cause: string; by: AgentName; confidence?: Confidence; reason?: string };
+export type Hypothesis = { cause: string; by: AgentName; confidence?: Confidence; reason?: string };
 
 /** 담당마다 가장 최근 보고에서 의심 원인과 배제한 원인을 모은다 */
 function hypotheses(reports: AgentReport[]): Hypothesis[] {
@@ -93,10 +93,59 @@ function hypotheses(reports: AgentReport[]): Hypothesis[] {
   return list.sort((a, b) => order(a) - order(b));
 }
 
-export function WarRoom({ events }: { events: AgentEvent[] }) {
-  const lines = events.map(toLine).filter((l): l is Line => l !== null);
+/** 원인 후보: 담당 보고가 올 때마다 순위가 바뀐다 */
+export function CauseList({ events }: { events: AgentEvent[] }) {
   const reports = events.flatMap((e) => (e.type === "agent_done" ? [e.report] : []));
   const rows = hypotheses(reports);
+  if (rows.length === 0) return <p className="py-6 text-center text-sm text-slate-400">담당 보고를 기다리는 중…</p>;
+  return (
+    <ol className="space-y-3.5">
+      {rows.map((r) => {
+        const out = !r.confidence;
+        const lead = r.confidence === "high";
+        return (
+          <li key={`${r.by}-${r.cause}`} className="animate-fade-up">
+            <div className="flex items-start justify-between gap-3 text-sm">
+              <span className={out ? "text-slate-400 line-through" : "font-medium text-slate-800"}>{r.cause}</span>
+              <span
+                className={`shrink-0 text-xs font-semibold ${out ? "text-slate-400" : lead ? "text-red-600" : "text-amber-600"}`}
+              >
+                {out ? "배제" : CONFIDENCE_LABEL[r.confidence!]}
+              </span>
+            </div>
+            {out ? (
+              <p className="mt-0.5 text-xs text-slate-400">
+                {AGENT_LABEL[r.by]} · {r.reason}
+              </p>
+            ) : (
+              <>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-700 ease-out ${lead ? "bg-red-500" : "bg-amber-500"}`}
+                    style={{ width: `${WIDTH[r.confidence!]}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">{AGENT_LABEL[r.by]} 보고</p>
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** 가장 확신이 높은 원인 후보 하나 (요약 칸에 쓴다) */
+export function topCause(events: AgentEvent[]): Hypothesis | undefined {
+  const reports = events.flatMap((e) => (e.type === "agent_done" ? [e.report] : []));
+  return hypotheses(reports).find((h) => h.confidence);
+}
+
+export const CONFIDENCE_WIDTH = WIDTH;
+
+/** 에이전트 대화: 담당끼리 주고받는 내용을 채팅처럼 보여 준다 */
+export function Chat({ events }: { events: AgentEvent[] }) {
+  const lines = events.map(toLine).filter((l): l is Line => l !== null);
   const finished = events.some((e) => e.type === "analysis_done" || e.type === "cause_uncertain");
   const box = useRef<HTMLDivElement>(null);
 
@@ -105,80 +154,22 @@ export function WarRoom({ events }: { events: AgentEvent[] }) {
   }, [lines.length]);
 
   return (
-    <div className="grid gap-6 md:grid-cols-2">
-      <section className="rounded-lg border border-slate-200 bg-white p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[13px] font-semibold text-slate-500">원인 후보</h2>
-          <span className="text-[11px] text-slate-400">담당 보고가 올 때마다 바뀜</span>
-        </div>
-        {rows.length === 0 ? (
-          <p className="pt-10 text-center text-sm text-slate-400">담당 보고를 기다리는 중…</p>
-        ) : (
-          <ul className="mt-5 space-y-4">
-            {rows.map((r) => {
-              const out = !r.confidence;
-              const lead = r.confidence === "high";
-              return (
-                <li key={`${r.by}-${r.cause}`} className="animate-fade-up">
-                  <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className={out ? "text-slate-400 line-through" : "font-medium"}>{r.cause}</span>
-                      <span className="shrink-0 rounded border border-slate-200 px-1 py-0.5 text-[10px] text-slate-400">
-                        {AGENT_LABEL[r.by]}
-                      </span>
-                    </span>
-                    <span
-                      className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                        out ? "bg-slate-100 text-slate-500" : lead ? "bg-red-50 text-red-600" : "text-slate-600"
-                      }`}
-                    >
-                      {out ? "배제" : `확신 ${CONFIDENCE_LABEL[r.confidence!]}`}
-                    </span>
-                  </div>
-                  {out ? (
-                    <p className="mt-1 text-xs text-slate-400">{r.reason}</p>
-                  ) : (
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full transition-[width] duration-700 ease-out ${
-                          lead ? "bg-red-500" : "bg-slate-700"
-                        }`}
-                        style={{ width: `${WIDTH[r.confidence!]}%` }}
-                      />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section className="flex flex-col rounded-lg border border-slate-200 bg-white p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[13px] font-semibold text-slate-500">에이전트 대화</h2>
-          <span className="text-[11px] text-slate-400">담당끼리 주고받는 내용</span>
-        </div>
-        <div ref={box} className="mt-4 h-[290px] space-y-3.5 overflow-y-auto pr-1">
-          {lines.length === 0 && (
-            <p className="pt-10 text-center text-sm text-slate-400">알림을 받았어요. 곧 시작합니다…</p>
-          )}
-          {lines.map((m) => (
-            <Message key={m.key} m={m} />
+    <div ref={box} className="h-[260px] space-y-3.5 overflow-y-auto pr-1">
+      {lines.length === 0 && <p className="pt-10 text-center text-sm text-slate-400">알림을 받았어요. 곧 시작합니다…</p>}
+      {lines.map((m) => (
+        <Message key={m.key} m={m} />
+      ))}
+      {!finished && lines.length > 0 && (
+        <div className="flex items-center gap-1 pl-8">
+          {[0, 150, 300].map((d) => (
+            <span
+              key={d}
+              className="h-1 w-1 animate-bounce rounded-full bg-slate-400"
+              style={{ animationDelay: `${d}ms` }}
+            />
           ))}
-          {!finished && lines.length > 0 && (
-            <div className="flex items-center gap-1 pl-8">
-              {[0, 150, 300].map((d) => (
-                <span
-                  key={d}
-                  className="h-1 w-1 animate-bounce rounded-full bg-slate-400"
-                  style={{ animationDelay: `${d}ms` }}
-                />
-              ))}
-            </div>
-          )}
         </div>
-      </section>
+      )}
     </div>
   );
 }
