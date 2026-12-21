@@ -26,6 +26,12 @@ def sample_search(query):
     return json.loads(json.dumps(SAMPLE))  # 호출할 때마다 새 사본
 
 
+def hits_with(source):
+    """로그 한 건짜리 응답. 등급과 시각은 정해 두고 본문, attributes 만 바꿔 끼운다."""
+    doc = {"@timestamp": "2026-12-18T22:15:00.000Z", "severity": {"text": "error", "number": 17}, **source}
+    return {"hits": {"total": {"value": 1, "relation": "eq"}, "hits": [{"_index": "otel-logs-2026-12-18", "_id": "EXC1", "_source": doc}]}}
+
+
 def empty_search(query):
     return {"hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}}
 
@@ -58,7 +64,7 @@ class BuildQueryTests(unittest.TestCase):
     def test_basic_query_uses_confirmed_fields(self):
         query = opensearch.build_query("frontend", START, END)
         self.assertEqual(query["sort"], [{"@timestamp": "desc"}])
-        self.assertEqual(query["_source"], ["@timestamp", "body", "severity"])
+        self.assertEqual(query["_source"], ["@timestamp", "body", "severity", "attributes.exception.message", "attributes.exception.type"])
         filters = query["query"]["bool"]["filter"]
         self.assertIn({"term": {"resource.service.name.keyword": "frontend"}}, filters)
         self.assertEqual(len(filters), 2)  # 서비스 + 시간 범위만
@@ -128,6 +134,60 @@ class GetLogsTests(unittest.TestCase):
         self.assertEqual(record.raw["index"], "otel-logs-2026-12-18")
         self.assertEqual(record.raw["severity_number"], 9)
         s.Record.model_validate(record.model_dump())  # schemas.py 규격에 맞는다
+
+    def test_query_fetches_exception_fields(self):
+        query = opensearch.build_query("frontend", START, END)
+        self.assertIn("attributes.exception.message", query["_source"])
+        self.assertIn("attributes.exception.type", query["_source"])
+        self.assertNotIn("attributes.exception.stacktrace", query["_source"])  # 길어서 가져오지 않는다
+
+    def test_exception_message_is_added_to_summary(self):
+        # 백데이터 db-down 의 실제 모양: 본문은 짧고 진짜 이유는 점이 든 키 "exception.message" 에 있다
+        out = opensearch.get_logs("product-catalog", START, END, search=lambda q: hits_with({
+            "body": "failed to query product",
+            "attributes": {"exception.message": "failed to scan product row: dial tcp 10.96.186.189:5432: connect: connection refused",
+                           "exception.type": "*net.OpError", "exception.stacktrace": "아주 긴 스택\n" * 50},
+        }))
+        record = out.records[0]
+        self.assertEqual(record.summary, "[error] failed to query product "
+                         "(예외: failed to scan product row: dial tcp 10.96.186.189:5432: connect: connection refused)")
+        self.assertEqual(record.raw["exception_type"], "*net.OpError")
+        self.assertIn(":5432: connect: connection refused", record.raw["exception_message"])
+        self.assertNotIn("스택", json.dumps(record.raw, ensure_ascii=False))
+        self.assertIn(":5432", out.chart.lines[0])  # 화면 로그 줄에도 보인다
+
+    def test_nested_exception_attributes_are_read(self):
+        out = opensearch.get_logs("frontend", START, END, search=lambda q: hits_with({
+            "body": "API request failed", "attributes": {"exception": {"message": "14 UNAVAILABLE: Connection dropped"}},
+        }))
+        self.assertTrue(out.records[0].summary.endswith("(예외: 14 UNAVAILABLE: Connection dropped)"))
+
+    def test_exception_already_in_body_is_not_repeated(self):
+        reason = 'could not charge the card: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing"'
+        out = opensearch.get_logs("checkout", START, END, search=lambda q: hits_with({
+            "body": f"failed to charge card: {reason}", "attributes": {"exception.message": reason},
+        }))
+        self.assertNotIn("예외:", out.records[0].summary)
+        self.assertEqual(out.records[0].raw["exception_message"], reason)  # 원본에는 남긴다
+
+    def test_long_multiline_exception_is_flattened_and_cut(self):
+        out = opensearch.get_logs("frontend", START, END, search=lambda q: hits_with({
+            "body": "API request failed", "attributes": {"exception.message": "첫 줄\n둘째 줄 " + "x" * 1000},
+        }))
+        summary = out.records[0].summary
+        self.assertNotIn("\n", summary)
+        self.assertIn("(예외: 첫 줄 둘째 줄 ", summary)
+        self.assertLessEqual(len(summary), 200 + 200 + 20)
+        self.assertLessEqual(len(out.records[0].raw["exception_message"]), opensearch.RAW_BODY_LEN)
+
+    def test_missing_or_bad_exception_keeps_old_summary(self):
+        for attributes in (None, "x", {}, {"exception.message": ""}, {"exception.message": 42}, {"exception": "문자열"},
+                           {"exception.message": "   "}):
+            doc = {"body": "API request failed"} if attributes is None else {"body": "API request failed", "attributes": attributes}
+            out = opensearch.get_logs("frontend", START, END, search=lambda q, doc=doc: hits_with(doc))
+            self.assertEqual(out.status, "ok", attributes)
+            self.assertEqual(out.records[0].summary, "[error] API request failed", attributes)
+            self.assertIsNone(out.records[0].raw["exception_message"], attributes)
 
     def test_records_are_oldest_first(self):
         out = opensearch.get_logs("frontend", START, END, search=sample_search)

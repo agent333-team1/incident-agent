@@ -12,6 +12,9 @@
 [검색 필드] 확인됨 / 가정을 구분한다.
   확인됨: resource.service.name.keyword (Headlamp 에서 본 실제 요청), @timestamp, body, severity.text/number (실제 응답 구조)
   실서버에서 확인됨: @timestamp 범위 검색, body 문장 검색(대소문자 무시), 응답 껍데기, severity.number 범위 검색
+  백데이터(#19, 실서버 녹화)에서 확인됨: attributes 안의 "exception.message", "exception.type" (점이 든 키 하나).
+    본문(body)은 "failed to query product" 처럼 짧고, 실제 이유("dial tcp ...:5432: connect: connection refused")는
+    exception.message 에만 있는 경우가 많다. 그래서 함께 가져온다 (exception.stacktrace 는 길어서 가져오지 않는다)
   가정:   - 등급 범위는 OpenTelemetry 표준을 따른다. 이 서버에서 본 값은 info=9, error=17 뿐이다 (warn, fatal 등은 로그가 없어 미확인)
           - 서비스마다 severity.text 표기가 다르다 (info, INFO, Information). 그래서 등급은 severity.number 로 찾는다
           - @timestamp 의 min/max 집계(첫/마지막 로그 시각)가 된다. 날짜 필드라 될 것으로 보지만 실서버에서는 아직 확인하지 않았다.
@@ -46,7 +49,10 @@ SERVICE_FIELD = "resource.service.name.keyword"  # 확인됨
 TIME_FIELD = "@timestamp"  # 확인됨
 SEVERITY_FIELD = "severity.text"  # 응답 구조 확인됨, 검색 타입은 가정
 BODY_FIELD = "body"  # 응답 구조 확인됨, 검색 타입은 가정
-SOURCE_FIELDS = [TIME_FIELD, "body", "severity"]
+EXCEPTION_MESSAGE_FIELD = "attributes.exception.message"  # 백데이터에서 확인됨
+EXCEPTION_TYPE_FIELD = "attributes.exception.type"  # 백데이터에서 확인됨
+SOURCE_FIELDS = [TIME_FIELD, "body", "severity", EXCEPTION_MESSAGE_FIELD, EXCEPTION_TYPE_FIELD]
+EXCEPTION_SUMMARY_LEN = 200  # Record.summary 에 덧붙이는 예외 문장 길이
 FIRST_AGG, LAST_AGG = "first_at", "last_at"  # 조건에 맞는 로그 전체의 첫/마지막 시각 (가져온 건수와 무관)
 
 Search = Callable[[dict[str, Any]], dict[str, Any]]  # 검색 JSON 을 받아 응답 JSON 을 돌려주는 함수
@@ -217,6 +223,20 @@ def body_text(body: Any) -> str:
     return body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
 
 
+def attribute(doc: dict[str, Any], field: str) -> str | None:
+    """attributes 아래 값을 읽는다. 키가 "exception.message" 처럼 점이 든 한 칸이어도, 중첩 객체여도 읽는다."""
+    attributes = doc.get("attributes")
+    if not isinstance(attributes, dict):
+        return None
+    name = field.removeprefix("attributes.")
+    value: Any = attributes.get(name)
+    if value is None:
+        value = attributes
+        for part in name.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def to_record(hit: dict[str, Any], service: str) -> s.Record | None:
     """hits 의 로그 한 건을 Record 로 바꾼다. 시간이나 _id 가 없으면 None (id 와 시각을 지어낼 수 없다)."""
     doc = hit.get("_source")
@@ -232,11 +252,16 @@ def to_record(hit: dict[str, Any], service: str) -> s.Record | None:
     text = severity.get("text")
     level = text.lower() if isinstance(text, str) and text else "unknown"
     body = body_text(doc.get("body"))
+    exception = attribute(doc, EXCEPTION_MESSAGE_FIELD)
+    summary = f"[{level}] {common.clean_text(body, SUMMARY_LEN) or '(본문 없음)'}"
+    flat = lambda text: " ".join(text.split())  # noqa: E731  줄바꿈 차이만 무시하고 비교한다
+    if exception and flat(exception) not in flat(body):  # 본문에 이미 있으면 반복하지 않는다
+        summary += f" (예외: {common.clean_text(exception, EXCEPTION_SUMMARY_LEN)})"
     return s.Record(
         id=common.make_record_id("log", service, doc_id),
         source="opensearch",
         at=at,
-        summary=f"[{level}] {common.clean_text(body, SUMMARY_LEN) or '(본문 없음)'}",
+        summary=summary,
         raw={
             "service": service,
             "index": hit.get("_index"),
@@ -244,6 +269,8 @@ def to_record(hit: dict[str, Any], service: str) -> s.Record | None:
             "severity_text": text,
             "severity_number": severity.get("number"),
             "body": body[:RAW_BODY_LEN],
+            "exception_type": attribute(doc, EXCEPTION_TYPE_FIELD),
+            "exception_message": exception[:RAW_BODY_LEN] if exception else None,
         },
     )
 
