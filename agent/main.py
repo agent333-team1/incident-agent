@@ -8,7 +8,7 @@ from fastapi import FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-import fake
+import graph
 import schemas as s
 
 app = FastAPI(title="Incident Agent API")
@@ -37,6 +37,9 @@ class Investigation:
 
     async def add(self, event: s.Event) -> None:
         event.seq, event.run_id = len(self.events) + 1, self.id
+        if isinstance(event, s.ApprovalRequested):
+            # 화면이 승인 요청을 받는 순간부터 /approve 를 받을 수 있게 미리 준비한다
+            self.waiting = (event.round, asyncio.get_running_loop().create_future())
         async with self.changed:
             self.events.append(event)
             self.finished = isinstance(event, s.Finished)
@@ -44,14 +47,15 @@ class Investigation:
 
     async def run(self, request: s.StartRequest) -> None:
         try:
-            async for event in fake.run(request, self.wait_approval):
+            async for event in graph.run(request, self.wait_approval):
                 await self.add(event)
         except Exception:
             log.exception("조사 실패 %s", self.id)
             await self.add(s.Finished(at=datetime.now(timezone.utc), outcome="failed", message="조사 중 오류가 났습니다"))
 
     async def wait_approval(self, round: int) -> s.ApprovalRequest:
-        self.waiting = (round, asyncio.get_running_loop().create_future())
+        if not self.waiting or self.waiting[0] != round:
+            raise RuntimeError(f"{round}번째 승인 요청을 보내지 않고 답을 기다렸습니다")
         return await self.waiting[1]
 
     async def stream(self, after: int):
