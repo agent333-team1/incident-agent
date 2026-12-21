@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+import fake
 import graph
 import schemas as s
 
@@ -32,7 +33,7 @@ class Investigation:
     def __init__(self, run_id: str, request: s.StartRequest):
         self.id = run_id
         self.started_at = datetime.now(timezone.utc)
-        self.alert = request.alert  # 비어 있으면 그래프가 예시 알림을 정한 뒤(alert_received) 채운다
+        self.alert = request.alert or fake.ALERT  # 비어 있으면 그래프와 같은 예시 알림을 쓴다
         self.events: list[s.Event] = []
         self.finished = False
         self.changed = asyncio.Condition()
@@ -41,8 +42,6 @@ class Investigation:
 
     async def add(self, event: s.Event) -> None:
         event.seq, event.run_id = len(self.events) + 1, self.id
-        if isinstance(event, s.AlertReceived):
-            self.alert = event.alert
         if isinstance(event, s.ApprovalRequested):
             # 화면이 승인 요청을 받는 순간부터 /approve 를 받을 수 있게 미리 준비한다
             self.waiting = (event.round, asyncio.get_running_loop().create_future())
@@ -98,7 +97,7 @@ class InvestigationSummary(BaseModel):
     """조사 목록의 한 줄. 화면 첫 페이지가 쓴다 (이슈 #12)."""
 
     run_id: str
-    alert: s.Alert | None  # 예시 알림을 정하기 전 아주 잠깐만 비어 있다
+    alert: s.Alert
     started_at: datetime
     status: Literal["running", "waiting_approval", "finished"]
     outcome: Literal["recovered", "manual", "uncertain", "failed"] | None

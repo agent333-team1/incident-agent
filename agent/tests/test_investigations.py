@@ -30,6 +30,12 @@ class InvestigationsTest(unittest.IsolatedAsyncioTestCase):
     async def test_empty(self):
         self.assertEqual(main.list_investigations(), [])
 
+    async def test_alert_is_never_empty(self):
+        # 조사가 막 시작돼 아직 이벤트가 없어도 화면이 alert.service 를 읽을 수 있어야 한다
+        first = await main.start(s.StartRequest())
+        self.assertEqual(main.list_investigations()[0].alert, fake.ALERT)
+        main.find(first.run_id).task.cancel()
+
     async def test_status_follows_the_run(self):
         first = await main.start(s.StartRequest())
         found = main.find(first.run_id)
