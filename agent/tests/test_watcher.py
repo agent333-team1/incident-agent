@@ -114,9 +114,47 @@ def test_alert_body_matches_team_contract():
     assert body["alert"]["fired_at"].endswith("Z") or "+" in body["alert"]["fired_at"]
 
 
-def test_target_url_prefers_proxy(monkeypatch):
-    monkeypatch.setenv("AGENT_API_URL", "http://agent:8000/")
-    monkeypatch.delenv("ALERT_PROXY_URL", raising=False)
-    assert watcher.target_url() == "http://agent:8000/investigate"
+def test_target_url_is_router(monkeypatch):
+    # 알람 프록시 없이 router(POST /investigate)로 바로 보낸다 (#28)
+    monkeypatch.setenv("AGENT_API_URL", "https://agent-api.example.com/")
     monkeypatch.setenv("ALERT_PROXY_URL", "http://proxy:8010")
-    assert watcher.target_url() == "http://proxy:8010/alerts"
+    assert watcher.target_url() == "https://agent-api.example.com/investigate"
+
+
+def two(payment: float, checkout: float) -> dict:
+    return {"rps": {"payment": 3.0, "checkout": 3.0}, "span_error_ratio": {"payment": payment, "checkout": checkout},
+            "span_p95_latency": {"payment": 40, "checkout": 40}}
+
+
+def test_services_firing_together_become_one_incident():
+    # 프록시에 있던 묶기: 먼저 울린 서비스만 보내고, 60초 안에 울린 다른 서비스는 같은 사건으로 보고 보내지 않는다
+    w, posted = make(two(0.07, 0.07))
+    w.check(T0)
+    sent = w.check(T0 + timedelta(seconds=30))
+    assert [a.service for a in sent] == ["checkout"] and len(posted) == 1
+
+
+def test_other_service_within_window_is_grouped_after_is_new():
+    values = two(0.07, 0.0)
+    w, posted = make(values)
+    w.check(T0)
+    w.check(T0 + timedelta(seconds=30))  # payment 보냄 (사건 시작 T0+30)
+    values["span_error_ratio"]["checkout"] = 0.07
+    w.check(T0 + timedelta(seconds=60))
+    w.check(T0 + timedelta(seconds=90))  # checkout 2번째, 사건 시작 60초 안이 아님 → 새 사건
+    assert [a.service for a in posted] == ["payment", "checkout"]
+
+    values2 = two(0.07, 0.0)
+    w2, posted2 = make(values2)
+    w2.check(T0)
+    values2["span_error_ratio"]["checkout"] = 0.07
+    w2.check(T0 + timedelta(seconds=30))  # payment 보냄, checkout 1번째
+    w2.check(T0 + timedelta(seconds=60))  # checkout 2번째, 30초 뒤 → 묶음
+    assert [a.service for a in posted2] == ["payment"]
+
+
+def test_grouped_service_is_not_resent_every_tick():
+    w, posted = make(two(0.07, 0.07))
+    for i in range(6):
+        w.check(T0 + timedelta(seconds=30 * i))
+    assert len(posted) == 1
