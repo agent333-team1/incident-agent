@@ -97,6 +97,9 @@ export function InvestigationList() {
   };
 
   const waiting = items?.filter((i) => i.status === "waiting_approval").length ?? 0;
+  // '자동 감지 / 직접 시작'은 서버가 trigger 를 줄 때만 보여 준다 (#16 에서는 아직 없음)
+  const showTrigger = items?.some((i) => i.trigger) ?? false;
+  const cols = showTrigger ? 5 : 4;
 
   return (
     <section className="mt-8 rounded-lg border border-slate-200 bg-white p-7">
@@ -128,7 +131,7 @@ export function InvestigationList() {
           <tr className="border-b border-slate-200 text-slate-500">
             <th className="px-3 py-3 font-medium">시각</th>
             <th className="px-3 py-3 font-medium">알림</th>
-            <th className="px-3 py-3 font-medium">시작</th>
+            {showTrigger && <th className="px-3 py-3 font-medium">시작</th>}
             <th className="px-3 py-3 font-medium">상태</th>
             <th className="px-3 py-3 font-medium">
               <span className="sr-only">열기</span>
@@ -138,14 +141,14 @@ export function InvestigationList() {
         <tbody>
           {items === null && !error && (
             <tr>
-              <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+              <td colSpan={cols} className="px-3 py-6 text-center text-slate-400">
                 불러오는 중…
               </td>
             </tr>
           )}
           {items?.length === 0 && (
             <tr>
-              <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+              <td colSpan={cols} className="px-3 py-6 text-center text-slate-400">
                 아직 조사가 없어요
               </td>
             </tr>
@@ -160,15 +163,20 @@ export function InvestigationList() {
                   urgent ? "bg-red-50/60 hover:bg-red-50" : "hover:bg-slate-50"
                 }`}
               >
-                <td className="px-3 py-4 tabular-nums text-slate-600">{hm(item.started_at)}</td>
+                <td className="px-3 py-4 tabular-nums text-slate-600">
+                  {hm(item.started_at)}
+                  <span className="block font-mono text-[11px] text-slate-400">{item.run_id}</span>
+                </td>
                 <td className="px-3 py-4">
                   <span className="font-medium">{item.alert.service}</span>
                   <span className="text-slate-500"> · {item.alert.rule}</span>
                   <span className="ml-2 tabular-nums text-slate-400">{item.alert.value}</span>
                 </td>
-                <td className="px-3 py-4 text-slate-500">
-                  {item.trigger === "watcher" ? "자동 감지" : item.trigger === "manual" ? "직접 시작" : "—"}
-                </td>
+                {showTrigger && (
+                  <td className="px-3 py-4 text-slate-500">
+                    {item.trigger === "watcher" ? "자동 감지" : item.trigger === "manual" ? "직접 시작" : "—"}
+                  </td>
+                )}
                 <td className="px-3 py-4">
                   <StatusLabel item={item} />
                 </td>
