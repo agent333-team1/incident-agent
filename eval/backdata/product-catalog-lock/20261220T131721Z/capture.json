@@ -1,0 +1,27 @@
+{
+ "scenario": "product-catalog-lock",
+ "began_at": "2026-12-20T13:15:20Z",
+ "ended_at": "2026-12-20T13:28:54Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 366,
+  "log_total": 366,
+  "traces": {
+   "product-catalog": {
+    "searched": 60,
+    "with_error": 23
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 10
+   },
+   "checkout": {
+    "searched": 21,
+    "with_error": 10
+   }
+  },
+  "incidents": 0
+ }
+}

@@ -1,0 +1,19 @@
+{
+  "scenario": "ad-failure",
+  "description": "ad 서비스가 광고 요청에 에러를 낸다. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "adFailure",
+    "on": "on",
+    "off": "off"
+  },
+  "culprit": "ad",
+  "traps": [
+    "frontend"
+  ],
+  "watch": [
+    "ad",
+    "frontend"
+  ],
+  "expect_uncertain": false,
+  "observed": "ad 에러율 최대 13%, GetAds UNAVAILABLE. 앞쪽 구간에 직전 cart 장애의 redis 로그 5건이 섞임."
+}

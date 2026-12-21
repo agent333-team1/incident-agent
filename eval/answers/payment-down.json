@@ -1,0 +1,22 @@
+{
+  "scenario": "payment-down",
+  "description": "payment 파드를 0개로 줄인다. checkout 이 결제를 부르지 못한다. 정답 근거는 백데이터를 보고 채운다.",
+  "fault": {
+    "kind": "scale",
+    "namespace": "otel-demo",
+    "deployment": "payment",
+    "to": 0,
+    "back": 1
+  },
+  "culprit": "payment",
+  "traps": [
+    "checkout"
+  ],
+  "watch": [
+    "payment",
+    "checkout",
+    "frontend"
+  ],
+  "expect_uncertain": false,
+  "observed": "checkout 에러율 100%, connection error dial tcp, payment 파드 0개."
+}

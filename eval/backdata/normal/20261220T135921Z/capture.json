@@ -1,0 +1,35 @@
+{
+ "scenario": "normal",
+ "began_at": "2026-12-20T13:57:21Z",
+ "ended_at": "2026-12-20T14:13:54Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 78,
+  "log_total": 78,
+  "traces": {
+   "frontend": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "checkout": {
+    "searched": 18,
+    "with_error": 0
+   },
+   "payment": {
+    "searched": 17,
+    "with_error": 0
+   },
+   "product-catalog": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "cart": {
+    "searched": 60,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}

@@ -1,0 +1,94 @@
+{
+  "_설명": "시나리오별 사례 카드. 2026-12-20 ser9 첫 녹화에서 실제로 본 것만 적었다. 학습용(split=train) 묶음에만 붙여 에이전트에게 보여 줄 수 있다. 시험용(test) 묶음은 에이전트에게 보여 주지 않는다.",
+  "payment-failure": {
+    "symptom": "payment·checkout 에러율이 40~67%로 오른다. 응답 시간은 거의 그대로다. 켜고 약 2분 30초 뒤 감시 경보(checkout, payment 에러율).",
+    "cause": "payment 서비스가 결제 요청 일부를 거절한다(paymentFailure 50%).",
+    "confusable": "checkout: 에러가 checkout에서 가장 많이 보이지만, 실패는 checkout이 부른 payment에서 시작된다.",
+    "how_to_check": "payment 로그 \"Payment request failed. Invalid token\"과 checkout 로그 \"failed to charge card ... Invalid token\"이 같은 시각에 짝으로 나온다. 트레이스 load-generator → frontend → checkout → payment에서 가장 깊은 에러 스팬이 payment다.",
+    "resolution": "paymentFailure 플래그를 끈다. 끄고 약 2분 30초 뒤 에러율 0."
+  },
+  "product-catalog-lock": {
+    "symptom": "product-catalog p95가 수 ms에서 15초, frontend p95 13.5초, checkout p95 9.5초. 에러율도 product-catalog 15%, frontend 8%까지 오른다. 켜고 2분 뒤 감시 경보(product-catalog, frontend-proxy 응답 시간).",
+    "cause": "product-catalog의 DB(astronomy-db) 조회가 잠금 경합으로 오래 걸린다(productCatalogLockContention).",
+    "confusable": "frontend, frontend-proxy: 느려짐이 입구에서 가장 크게 보이지만 시간은 product-catalog → astronomy-db 구간에서 쓰인다.",
+    "how_to_check": "product-catalog 로그 \"slow query on catalog.products: GetProduct took 29.029s\"가 수백 건. 가장 느린 트레이스(약 30초)에서 product-catalog → astronomy-db 스팬이 시간 대부분을 차지한다.",
+    "resolution": "productCatalogLockContention 플래그를 끈다."
+  },
+  "kafka-queue": {
+    "symptom": "에러율은 거의 그대로. fraud-detection p95가 9.75초, checkout p95가 한때 15초로 튄다. 켜고 2분 뒤 감시 경보(fraud-detection 응답 시간).",
+    "cause": "checkout이 주문 메시지를 한꺼번에 많이 넣어 Kafka orders 큐가 밀리고, 소비자(fraud-detection, accounting)가 늦게 처리한다(kafkaQueueProblems 5sec).",
+    "confusable": "fraud-detection: 느린 것은 소비자지만 원인은 큐에 몰린 메시지다. checkout: 메시지를 넣는 쪽이지 고장은 아니다. accounting의 DB 중복 키(23505) 에러는 평소에도 나는 소음이다.",
+    "how_to_check": "fraud-detection 로그 \"Consumer processing delayed: sleeping 5000ms ... topic orders\"와 checkout 로그 \"send extra Kafka messages for overload simulation\".",
+    "resolution": "kafkaQueueProblems 플래그를 끈다."
+  },
+  "db-down": {
+    "symptom": "product-catalog·checkout 에러율 100%, frontend 40%. product-catalog p95 11초. 켜고 2분 뒤 경보가 다섯 곳(product-catalog, frontend, frontend-proxy, checkout, recommendation)에서 한꺼번에 울린다.",
+    "cause": "astronomy-db 파드가 0개라 product-catalog가 DB에 붙지 못한다.",
+    "confusable": "product-catalog: 에러를 내는 것은 product-catalog지만 고장 난 것은 그 아래 DB다. frontend, checkout, recommendation은 product-catalog를 부르다 따라서 실패한다.",
+    "how_to_check": "product-catalog 로그 \"failed to query product\" 수백 건, checkout 로그 \"failed to get product\". 쿠버네티스에서 astronomy-db 사용 가능 파드 0개.",
+    "resolution": "astronomy-db를 1개로 되돌린다. 약 2분 뒤 정상."
+  },
+  "normal": {
+    "symptom": "에러 0건. 에러 로그는 수집기(otelcol) 자체 경고뿐. 그런데 checkout p95가 최대 4.75초로 나와 감시가 checkout 응답 시간 경보를 계속 낸다.",
+    "cause": "장애 없음. checkout 요청이 초당 0.07건 정도로 적어서 원래 2.5초쯤 걸리는 주문 몇 건이 p95를 끌어올린다.",
+    "confusable": "checkout: 경보가 울리지만 장애가 아니다.",
+    "how_to_check": "에러율 0, 에러 트레이스 0, 서비스 로그에 에러 없음. checkout 요청 수가 아주 적다.",
+    "resolution": "할 일 없음. 감시 쪽에서 요청이 아주 적은 서비스의 p95 경보를 덜 민감하게 해야 한다."
+  },
+  "payment-unreachable": {
+    "symptom": "checkout 에러율 100%. payment는 에러도 요청도 없다. 감시는 checkout만 경보.",
+    "cause": "checkout이 잘못된 주소(badAddress)로 payment를 찾는다(paymentUnreachable).",
+    "confusable": "payment: 결제가 실패하니 payment를 의심하기 쉽지만 payment는 요청을 받지도 못했다.",
+    "how_to_check": "checkout 로그 \"could not charge the card ... dns: A record lookup error: lookup badAddress\". payment 트레이스 0건.",
+    "resolution": "paymentUnreachable 플래그를 끈다."
+  },
+  "payment-down": {
+    "symptom": "checkout 에러율 100%. payment 지표가 아예 사라진다. 감시는 checkout만 경보.",
+    "cause": "payment 파드가 0개다.",
+    "confusable": "checkout: 에러는 checkout에서 보인다. payment-unreachable과 달리 주소는 맞고 연결이 거부된다.",
+    "how_to_check": "checkout 스팬 \"PaymentService/Charge ... connection error: dial tcp 10.96.161.98:8080\". 쿠버네티스에서 payment 사용 가능 파드 0개.",
+    "resolution": "payment를 1개로 되돌린다."
+  },
+  "product-catalog-failure": {
+    "symptom": "10분 동안 에러 0건. 감시는 평소와 같은 checkout p95 경보만.",
+    "cause": "장애가 나지 않았다. ser9의 플래그 조건이 \"상품 OLJCESPC7Z면 off, 아니면 off\"라 켜도 동작하지 않는다.",
+    "confusable": "없음. 평소 상태 두 번째 표본으로 쓴다.",
+    "how_to_check": "flagd 설정의 productCatalogFailure targeting.",
+    "resolution": "평가에서 장애 문제로 쓰지 않는다."
+  },
+  "cart-failure": {
+    "symptom": "cart 에러율이 최대 1.5%로 아주 조금 오른다. checkout 트레이스 26건 중 13건 에러, 5분 넘는 주문도 있다. 감시는 cart 경보 없음, checkout p95 경보만.",
+    "cause": "cart가 장바구니 저장소(redis)에 접근하지 못한다(cartFailure 50%). 장바구니 비우기(EmptyCart)에서 실패한다.",
+    "confusable": "checkout: 주문이 느려지고 실패하는 곳은 checkout이지만 원인은 cart의 EmptyCart다.",
+    "how_to_check": "cart 로그 \"Wasn't able to connect to redis\", checkout → cart EmptyCart 스팬의 \"Can't access cart storage\".",
+    "resolution": "cartFailure 플래그를 끈다."
+  },
+  "ad-failure": {
+    "symptom": "ad 에러율 최대 13%, 응답 시간 그대로. 감시가 ad 에러율 경보를 낸다.",
+    "cause": "ad 서비스가 광고 요청 일부를 UNAVAILABLE로 실패시킨다(adFailure).",
+    "confusable": "frontend: \"API request failed\"가 frontend에 남지만 실패는 GetAds에서 시작된다.",
+    "how_to_check": "ad 로그 \"GetAds Failed with status UNAVAILABLE\", frontend /api/data → AdService/GetAds 에러 스팬.",
+    "resolution": "adFailure 플래그를 끈다."
+  },
+  "recommendation-cache": {
+    "symptom": "recommendation p95가 수 ms에서 400ms, frontend 에러율 7%. recommendation 파드가 장애 중 재시작(종료 코드 3, BackOff). 감시는 frontend, frontend-proxy 에러율만 경보.",
+    "cause": "recommendation 캐시가 새면서 느려지다 결국 재시작한다(recommendationCacheFailure).",
+    "confusable": "frontend: 에러가 보이는 곳. recommendation 자체에는 에러 로그가 거의 없다.",
+    "how_to_check": "frontend → ListRecommendations 에러 스팬, recommendation 응답 시간 증가, 쿠버네티스 재시작 횟수와 BackOff 이벤트.",
+    "resolution": "recommendationCacheFailure 플래그를 끈다."
+  },
+  "kafka-consumer-dead": {
+    "symptom": "에러도 느려짐도 없다. fraud-detection 처리량이 켜고 2분 뒤부터 0. 감시는 놓친다(평소 checkout p95 경보만).",
+    "cause": "fraud-detection이 Kafka orders 소비를 멈춘다(kafkaConsumerDead).",
+    "confusable": "checkout, accounting: 주문은 계속 들어오고 정상으로 보인다.",
+    "how_to_check": "fraud-detection 요청 수가 0으로 떨어진 시각, 트레이스가 거의 없음.",
+    "resolution": "kafkaConsumerDead 플래그를 끈다. 감시에 \"요청 수가 0으로 떨어짐\" 규칙이 필요하다."
+  },
+  "traffic-flood": {
+    "symptom": "frontend 요청이 초당 14건에서 50건으로 3.5배. 에러 0, 응답 시간은 오히려 내려간다. 재시작한 파드 없음. 감시 경보 없음.",
+    "cause": "load-generator가 홈페이지 요청을 쏟아붓는다(loadGeneratorFloodHomepage). 쇼핑몰은 버텼다.",
+    "confusable": "frontend, frontend-proxy: 요청이 늘었지만 고장은 아니다.",
+    "how_to_check": "load-generator 로그 \"User flooding homepage 100 times\", 요청 수 급증과 에러 0.",
+    "resolution": "loadGeneratorFloodHomepage 플래그를 끈다."
+  }
+}

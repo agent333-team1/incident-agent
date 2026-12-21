@@ -1,0 +1,63 @@
+{
+ "scenario": "product-catalog-lock",
+ "description": "상품 목록(product-catalog)이 DB 잠금 경쟁을 흉내 내어 느려진다. 손님에게는 상품 화면(frontend)이 느린 것으로 보인다. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "productCatalogLockContention",
+  "on": "on",
+  "off": "off"
+ },
+ "culprit": "product-catalog",
+ "traps": [
+  "frontend",
+  "frontend-proxy",
+  "checkout"
+ ],
+ "expect_uncertain": false,
+ "watch": [
+  "product-catalog",
+  "frontend",
+  "checkout"
+ ],
+ "observed": "product-catalog p95 15초, slow query GetProduct 29초.",
+ "fault": {
+  "kind": "flag",
+  "name": "productCatalogLockContention",
+  "on": "on",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T16:33:01Z",
+ "fault_off_at": "2026-12-20T16:43:04Z",
+ "recovered_at": "2026-12-20T16:46:04Z",
+ "peak_while_on": {
+  "product-catalog": {
+   "error_ratio": 0.2034,
+   "p95_ms": 15000.0
+  },
+  "frontend": {
+   "error_ratio": 0.0902,
+   "p95_ms": 13796.875
+  },
+  "checkout": {
+   "p95_ms": 14750.0
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "test",
+ "recording": 2,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency",
+   "frontend span_error_ratio",
+   "frontend span_p95_latency",
+   "frontend-proxy span_error_ratio",
+   "frontend-proxy span_p95_latency",
+   "product-catalog span_error_ratio",
+   "product-catalog span_p95_latency",
+   "recommendation span_error_ratio",
+   "recommendation span_p95_latency"
+  ],
+  "first_alert_after_s": 51,
+  "caught_culprit": true
+ }
+}

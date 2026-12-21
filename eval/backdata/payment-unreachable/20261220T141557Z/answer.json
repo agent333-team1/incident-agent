@@ -1,0 +1,54 @@
+{
+ "scenario": "payment-unreachable",
+ "description": "checkout 이 payment 에 닿지 못한다(잘못된 주소로 보냄). 증상은 결제 실패와 비슷하지만 payment 자체는 멀쩡하다. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "paymentUnreachable",
+  "on": "on",
+  "off": "off"
+ },
+ "culprit": "checkout",
+ "traps": [
+  "payment"
+ ],
+ "watch": [
+  "checkout",
+  "payment",
+  "frontend"
+ ],
+ "expect_uncertain": false,
+ "fault": {
+  "kind": "flag",
+  "name": "paymentUnreachable",
+  "on": "on",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T14:15:57Z",
+ "fault_off_at": "2026-12-20T14:26:00Z",
+ "recovered_at": "2026-12-20T14:29:00Z",
+ "peak_while_on": {
+  "checkout": {
+   "error_ratio": 1.0,
+   "p95_ms": 1960.0
+  },
+  "payment": {
+   "p95_ms": 1.9
+  },
+  "frontend": {
+   "p95_ms": 42.0406,
+   "error_ratio": 0.0105
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "test",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_error_ratio",
+   "checkout span_p95_latency"
+  ],
+  "first_alert_after_s": 20,
+  "caught_culprit": true
+ },
+ "observed": "checkout 에러율 100%, dns lookup badAddress, payment 트레이스 0."
+}

@@ -1,0 +1,22 @@
+{
+  "scenario": "product-catalog-lock",
+  "description": "상품 목록(product-catalog)이 DB 잠금 경쟁을 흉내 내어 느려진다. 손님에게는 상품 화면(frontend)이 느린 것으로 보인다. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "productCatalogLockContention",
+    "on": "on",
+    "off": "off"
+  },
+  "culprit": "product-catalog",
+  "traps": [
+    "frontend",
+    "frontend-proxy",
+    "checkout"
+  ],
+  "expect_uncertain": false,
+  "watch": [
+    "product-catalog",
+    "frontend",
+    "checkout"
+  ],
+  "observed": "product-catalog p95 15초, slow query GetProduct 29초."
+}
