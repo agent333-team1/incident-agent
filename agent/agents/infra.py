@@ -9,6 +9,7 @@
 """
 
 import json
+import logging
 import os
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ MAX_TOOL_CALLS = 5  # prompts/common.md "도구는 최대 5번 부른다"
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 
 Write = Callable[[s.Event], None]
+log = logging.getLogger(__name__)
 
 
 class ChatClient(Protocol):
@@ -39,7 +41,8 @@ def enabled() -> bool:
 def default_client() -> ChatClient:
     from openai import AsyncOpenAI
 
-    return AsyncOpenAI().chat.completions
+    # 기본값은 10분 기다리고 2번 다시 시도라, 응답이 없으면 조사 전체가 너무 오래 멈춘다
+    return AsyncOpenAI(timeout=60, max_retries=1).chat.completions
 
 
 def now() -> datetime:
@@ -219,7 +222,40 @@ async def run(
     model: str | None = None,
     namespace: str = "otel-demo",
 ) -> tuple[s.AgentReport, int]:
-    """인프라 담당 조사를 한 번 한다. 화면 이벤트는 write 로 보내고 (보고서, 도구 호출 횟수)를 돌려준다."""
+    """인프라 담당 조사를 한 번 한다. 화면 이벤트는 write 로 보내고 (보고서, 도구 호출 횟수)를 돌려준다.
+
+    OpenAI 호출이 실패해도(네트워크, 키 오류, 한도 초과, 시간 초과) 예외를 올려보내지 않는다.
+    올려보내면 조사 전체가 failed 로 끝나 다른 담당 결과까지 버려지기 때문이다.
+    대신 unknowns 에 '인프라 AI 호출 실패'를 적은 보고서로 끝내서, 재조사나 원인 불확실 단계가 이어받게 한다.
+    """
+    write(s.AgentStarted(at=now(), agent=NAME))
+    progress = {"calls": 0}
+    try:
+        report = await _investigate(alert, scope, write, progress, client=client, model=model, namespace=namespace)
+    except Exception as error:  # noqa: BLE001  어떤 실패든 이 담당만 '확인 못 함'으로 끝낸다
+        log.exception("인프라 AI 호출 실패")
+        report = s.AgentReport(
+            agent=NAME,
+            conclusion="인프라 AI 호출이 실패해 조사를 끝내지 못했다",
+            suspects=[],
+            ruled_out=[],
+            unknowns=[f"인프라 AI 호출 실패 ({type(error).__name__}). 파드 재시작, 노드 CPU·메모리를 확인하지 못함"],
+        )
+    write(s.AgentDone(at=now(), report=report))  # 실패해도 보낸다. 안 보내면 화면에서 '조사 중'으로 멈춰 있다
+    return report, progress["calls"]
+
+
+async def _investigate(
+    alert: s.Alert,
+    scope: s.Scope,
+    write: Write,
+    progress: dict[str, Any],
+    *,
+    client: ChatClient | None,
+    model: str | None,
+    namespace: str,
+) -> s.AgentReport:
+    """도구를 부르며 조사하고 보고서를 만든다. 부른 횟수는 실패해도 알 수 있게 progress 에 바로 적는다."""
     client = client or default_client()
     model = model or os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
     messages: list[dict[str, Any]] = [
@@ -228,7 +264,6 @@ async def run(
     ]
     seen: set[str] = set()
     calls = 0
-    write(s.AgentStarted(at=now(), agent=NAME))
 
     while calls < MAX_TOOL_CALLS:
         response = await client.create(
@@ -246,6 +281,7 @@ async def run(
                             "function": {"name": call.function.name, "arguments": call.function.arguments}}],
         })
         calls += 1
+        progress["calls"] = calls
         call_id = f"{NAME}-{calls}"
         try:
             args = json.loads(call.function.arguments or "{}")
@@ -265,6 +301,4 @@ async def run(
         draft = json.loads(response.choices[0].message.content or "{}")
     except json.JSONDecodeError:
         draft = {"conclusion": "보고서를 읽지 못했다", "unknowns": ["AI 보고서 형식 오류"]}
-    report = build_report(draft, seen)
-    write(s.AgentDone(at=now(), report=report))
-    return report, calls
+    return build_report(draft, seen)

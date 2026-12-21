@@ -12,8 +12,13 @@
 [검색 필드] 확인됨 / 가정을 구분한다.
   확인됨: resource.service.name.keyword (Headlamp 에서 본 실제 요청), @timestamp, body, severity.text/number (실제 응답 구조)
   실서버에서 확인됨: @timestamp 범위 검색, body 문장 검색(대소문자 무시), 응답 껍데기, severity.number 범위 검색
+  백데이터(#19, 실서버 녹화)에서 확인됨: attributes 안의 "exception.message", "exception.type" (점이 든 키 하나).
+    본문(body)은 "failed to query product" 처럼 짧고, 실제 이유("dial tcp ...:5432: connect: connection refused")는
+    exception.message 에만 있는 경우가 많다. 그래서 함께 가져온다 (exception.stacktrace 는 길어서 가져오지 않는다)
   가정:   - 등급 범위는 OpenTelemetry 표준을 따른다. 이 서버에서 본 값은 info=9, error=17 뿐이다 (warn, fatal 등은 로그가 없어 미확인)
           - 서비스마다 severity.text 표기가 다르다 (info, INFO, Information). 그래서 등급은 severity.number 로 찾는다
+          - @timestamp 의 min/max 집계(첫/마지막 로그 시각)가 된다. 날짜 필드라 될 것으로 보지만 실서버에서는 아직 확인하지 않았다.
+            집계가 오지 않으면 그 문장만 빠지고 조회는 그대로 된다
   trace_id 같은 다른 필드는 아직 모르므로 가져오지 않는다.
 """
 
@@ -27,7 +32,7 @@ import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import schemas as s
@@ -44,7 +49,11 @@ SERVICE_FIELD = "resource.service.name.keyword"  # 확인됨
 TIME_FIELD = "@timestamp"  # 확인됨
 SEVERITY_FIELD = "severity.text"  # 응답 구조 확인됨, 검색 타입은 가정
 BODY_FIELD = "body"  # 응답 구조 확인됨, 검색 타입은 가정
-SOURCE_FIELDS = [TIME_FIELD, "body", "severity"]
+EXCEPTION_MESSAGE_FIELD = "attributes.exception.message"  # 백데이터에서 확인됨
+EXCEPTION_TYPE_FIELD = "attributes.exception.type"  # 백데이터에서 확인됨
+SOURCE_FIELDS = [TIME_FIELD, "body", "severity", EXCEPTION_MESSAGE_FIELD, EXCEPTION_TYPE_FIELD]
+EXCEPTION_SUMMARY_LEN = 200  # Record.summary 에 덧붙이는 예외 문장 길이
+FIRST_AGG, LAST_AGG = "first_at", "last_at"  # 조건에 맞는 로그 전체의 첫/마지막 시각 (가져온 건수와 무관)
 
 Search = Callable[[dict[str, Any]], dict[str, Any]]  # 검색 JSON 을 받아 응답 JSON 을 돌려주는 함수
 
@@ -177,6 +186,7 @@ def build_query(
 
     값은 모두 JSON 칸에 넣는다 (문자열을 이어 붙여 쿼리를 만들지 않는다).
     범위 안에서 가장 최근 로그부터 limit 건을 가져온다.
+    잘려서 오래된 로그가 빠져도 처음 언제 났는지 알 수 있게, 조건에 맞는 전체의 첫/마지막 시각을 같은 요청에서 집계한다.
     """
     if not service or not service.strip():
         raise ValueError("service 가 비어 있습니다")
@@ -200,6 +210,7 @@ def build_query(
         "sort": [{TIME_FIELD: "desc"}],
         "query": {"bool": {"filter": conditions}},
         "_source": SOURCE_FIELDS,
+        "aggs": {FIRST_AGG: {"min": {"field": TIME_FIELD}}, LAST_AGG: {"max": {"field": TIME_FIELD}}},
     }
 
 
@@ -210,6 +221,20 @@ def body_text(body: Any) -> str:
     if body is None:
         return ""
     return body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+
+
+def attribute(doc: dict[str, Any], field: str) -> str | None:
+    """attributes 아래 값을 읽는다. 키가 "exception.message" 처럼 점이 든 한 칸이어도, 중첩 객체여도 읽는다."""
+    attributes = doc.get("attributes")
+    if not isinstance(attributes, dict):
+        return None
+    name = field.removeprefix("attributes.")
+    value: Any = attributes.get(name)
+    if value is None:
+        value = attributes
+        for part in name.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def to_record(hit: dict[str, Any], service: str) -> s.Record | None:
@@ -227,11 +252,16 @@ def to_record(hit: dict[str, Any], service: str) -> s.Record | None:
     text = severity.get("text")
     level = text.lower() if isinstance(text, str) and text else "unknown"
     body = body_text(doc.get("body"))
+    exception = attribute(doc, EXCEPTION_MESSAGE_FIELD)
+    summary = f"[{level}] {common.clean_text(body, SUMMARY_LEN) or '(본문 없음)'}"
+    flat = lambda text: " ".join(text.split())  # noqa: E731  줄바꿈 차이만 무시하고 비교한다
+    if exception and flat(exception) not in flat(body):  # 본문에 이미 있으면 반복하지 않는다
+        summary += f" (예외: {common.clean_text(exception, EXCEPTION_SUMMARY_LEN)})"
     return s.Record(
         id=common.make_record_id("log", service, doc_id),
         source="opensearch",
         at=at,
-        summary=f"[{level}] {common.clean_text(body, SUMMARY_LEN) or '(본문 없음)'}",
+        summary=summary,
         raw={
             "service": service,
             "index": hit.get("_index"),
@@ -239,6 +269,8 @@ def to_record(hit: dict[str, Any], service: str) -> s.Record | None:
             "severity_text": text,
             "severity_number": severity.get("number"),
             "body": body[:RAW_BODY_LEN],
+            "exception_type": attribute(doc, EXCEPTION_TYPE_FIELD),
+            "exception_message": exception[:RAW_BODY_LEN] if exception else None,
         },
     )
 
@@ -261,6 +293,23 @@ def parse_response(response: dict[str, Any], service: str) -> tuple[list[s.Recor
     return records, len(items) - len(records), total if isinstance(total, int) else None, False
 
 
+def agg_time(response: dict[str, Any], name: str) -> datetime | None:
+    """min/max 집계 값을 UTC 시각으로 바꾼다. 집계가 없거나 비었거나 모양이 다르면 None (조회 실패로 보지 않는다)."""
+    aggs = response.get("aggregations")
+    agg = aggs.get(name) if isinstance(aggs, dict) else None
+    if not isinstance(agg, dict):
+        return None
+    value = agg.get("value")  # 날짜 필드의 min/max 는 1970년부터의 밀리초다
+    try:
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return datetime.fromtimestamp(value / 1000, UTC)
+        if isinstance(agg.get("value_as_string"), str):
+            return common.parse_time(agg["value_as_string"])
+    except (ValueError, OverflowError, OSError):
+        pass
+    return None
+
+
 # ---- 도구 본체 ----
 
 
@@ -280,7 +329,8 @@ def get_logs(
     start/end 시간대가 있는 시각. start 이상, end 미만
     severity  로그 등급 (예: ["error", "warn"]). 없으면 전체
     keyword   본문에서 찾을 문장. 없으면 전체
-    limit     가져올 최대 건수 (1~100). 범위 안에서 가장 최근 것부터
+    limit     가져올 최대 건수 (1~100). 범위 안에서 가장 최근 것부터.
+              잘렸으면 summary 에 조건에 맞는 첫/마지막 로그 시각을 함께 적는다 (처음 언제 났는지 보려고)
     search    테스트용. 검색 JSON 을 받아 응답을 돌려주는 함수. 없으면 환경 변수의 실제 서버를 쓴다
 
     잘못된 입력(시간대 없음, 시작이 끝보다 늦음)은 ValueError 다.
@@ -293,7 +343,8 @@ def get_logs(
         if search is None:
             config = Config.from_env()  # 설정이 없으면 SearchError("config")
             search = lambda query: http_search(config, query)  # noqa: E731
-        records, skipped, total, total_is_lower_bound = parse_response(search(body), service)
+        response = search(body)
+        records, skipped, total, total_is_lower_bound = parse_response(response, service)
     except SearchError as error:
         return common.ToolOutput(
             status="error",
@@ -313,8 +364,12 @@ def get_logs(
     counts = Counter(str(r.raw["severity_text"] or "unknown").lower() for r in records)
     levels = ", ".join(f"{name} {count}" for name, count in counts.items())
     summary = f"{service} 로그 {len(records)}건 ({period}; {levels})"
-    if total is not None and total > len(records):
+    truncated = total is not None and total > len(records)
+    if truncated:
         summary += f". 조건에 맞는 전체는 {total}건{' 이상' if total_is_lower_bound else ''}이고 최근 것만 가져왔다"
+    first, last = agg_time(response, FIRST_AGG), agg_time(response, LAST_AGG)
+    if first and last and (truncated or total is None):
+        summary += f". 조건에 맞는 첫 로그는 {common.format_time(first)}, 마지막 로그는 {common.format_time(last)}"
     if skipped:
         summary += f". 시각이나 id 가 없어 {skipped}건은 제외했다"
     lines = [f"{common.format_time(r.at)} {r.summary}" for r in records]

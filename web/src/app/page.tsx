@@ -1,39 +1,30 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
+import { InvestigationList } from "@/components/InvestigationList";
+import { useRun } from "@/lib/run";
 
 type Scenario = {
-  id: number;
+  id: "found" | "uncertain";
   title: string;
-  detail?: string;
-  alert?: Record<string, string>;
+  detail: string;
 };
 
+// 지금 에이전트 서버는 진짜 AI 대신 가짜 조사를 보낸다. 결말 두 가지 중에 고른다.
 const SCENARIOS: Scenario[] = [
-  { id: 1, title: "시나리오 1 [팀이 정할 것]" },
-  {
-    id: 2,
-    title: "시나리오 2 · 배포 직후 500 급증",
-    detail: "함정: 02:08 배포 · 진짜 원인: DB 디스크 가득 참",
-    alert: {
-      source: "prometheus",
-      service: "주문 API",
-      rule: "HTTP 5xx 비율 > 5%",
-      value: "[예시 수치]",
-      fired_at: "02:13",
-    },
-  },
-  { id: 3, title: "시나리오 3 [팀이 정할 것]" },
+  { id: "found", title: "가짜 조사 · 원인을 찾는 경우", detail: "세 담당 조사 → 원인 확정 → 복구 승인 → 복구 확인 → 보고서" },
+  { id: "uncertain", title: "가짜 조사 · 원인 불확실", detail: "기록이 비어 있어 재조사 2번 후 사람에게 넘김" },
 ];
 
-const RECENT = [
-  { time: "02:13", name: "주문 API 5xx 급증", sev: "P1", route: "세 담당 모두 조사", status: "조사 중 →" },
-  { time: "01:40", name: "[예시] 배치 작업 지연", sev: "P3", route: "기록 · 메모만", status: "메모 남김" },
-  { time: "어제 23:05", name: "[예시] 디스크 사용량 경고", sev: "P4", route: "기록 · 메모만", status: "메모 남김" },
-];
+// 알림을 비워 보내면 서버가 쓰는 예시 알림 (agent/fake.py 의 ALERT)
+const ALERT = {
+  source: "prometheus",
+  service: "checkout",
+  rule: "주문 실패율 > 5%",
+  value: "18.6%",
+};
 
 // 5xx 비율(%) 데모 데이터 — 평소에는 1% 안팎, 장애가 나면 급등
 const BASE = [1.1, 0.9, 1.3, 1.0, 1.2, 0.8, 1.1, 1.4, 1.0, 1.2, 0.9, 1.1, 1.3, 1.0, 1.2, 1.1, 0.9, 1.2, 1.0, 1.1, 1.3, 1.2];
@@ -62,7 +53,7 @@ function ErrorChart({ spike }: { spike: number }) {
   return (
     <div>
       <div className="flex items-baseline justify-between text-xs">
-        <span className="text-slate-500">5xx 비율 · 최근 30분</span>
+        <span className="text-slate-500">주문 실패율 · 최근 30분</span>
         <span
           className={`text-lg font-semibold tabular-nums ${
             over ? "text-red-600" : "text-slate-900"
@@ -94,14 +85,16 @@ function ErrorChart({ spike }: { spike: number }) {
 }
 
 const STAGES = [
-  { label: "웹훅 전송", detail: "POST /webhook" },
-  { label: "Router 호출", detail: "분류 LLM이 알림을 읽는 중" },
+  { label: "조사 시작 요청", detail: "POST /investigate" },
+  { label: "진행 상황 받기 연결", detail: "GET /status/{run_id}" },
   { label: "조사 화면으로 이동", detail: "세 담당이 곧 시작합니다" },
 ];
 
 export default function Home() {
   const router = useRouter();
-  const [selected, setSelected] = useState(2);
+  const { start } = useRun();
+  const [selected, setSelected] = useState<Scenario["id"]>("found");
+  const [error, setError] = useState("");
   const [view, setView] = useState<"card" | "json">("card");
   const [stage, setStage] = useState(0); // 0 대기, 1~3 진행
   const [spike, setSpike] = useState(0);
@@ -118,18 +111,25 @@ export default function Home() {
     timers.current.push(setTimeout(fn, ms));
   };
 
-  const send = () => {
+  const send = async () => {
+    setError("");
     setStage(1);
     SPIKE.forEach((_, i) => later(() => setSpike(i + 1), 160 * (i + 1)));
-    later(() => setStage(2), 1500);
-    later(() => setStage(3), 2500);
-    later(() => router.push("/investigate"), 3300);
+    try {
+      await start({ fake: scenario.id });
+    } catch (e) {
+      setStage(0);
+      setSpike(0);
+      setError(`에이전트 서버에 조사를 시작하지 못했어요. ${e instanceof Error ? e.message : ""}`);
+      return;
+    }
+    setStage(2);
+    later(() => setStage(3), 700);
+    later(() => router.push("/investigate"), 1300);
   };
 
-  const a = scenario.alert;
-  const preview = a
-    ? JSON.stringify(a, null, 2)
-    : "// 이 시나리오는 팀에서 아직 정하지 않았습니다.";
+  const a = ALERT;
+  const preview = JSON.stringify({ alert: null, fake: scenario.id }, null, 2);
   const firing = spike >= 3;
   const level = SPIKE[Math.max(spike - 1, 0)];
   const currentRate = spike > 0 ? level : 1.2;
@@ -140,7 +140,7 @@ export default function Home() {
         <div>
           <h1 className="text-[28px] font-semibold tracking-tight">데모 시작</h1>
           <p className="mt-2 text-[15px] text-slate-500">
-            실제로는 모니터링 웹훅이 에이전트를 자동으로 깨운다. 데모에서는 아래 버튼이 그 웹훅을 대신한다.
+            실제로는 모니터링 웹훅이 에이전트를 자동으로 깨운다. 데모에서는 아래 버튼이 에이전트 서버에 조사를 시작시킨다.
           </p>
         </div>
         <div
@@ -203,11 +203,12 @@ export default function Home() {
 
           <button
             onClick={send}
-            disabled={!scenario.alert || sending}
+            disabled={sending}
             className="mt-6 w-full rounded-md bg-slate-900 py-4 text-[15px] font-semibold text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {sending ? "알림 보내는 중…" : "알림 발생 (웹훅 보내기)"}
+            {sending ? "알림 보내는 중…" : "알림 발생 (조사 시작)"}
           </button>
+          {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
 
           {sending && (
             <ol className="mt-5 space-y-3">
@@ -262,10 +263,13 @@ export default function Home() {
           </div>
 
           {view === "json" ? (
+            <>
+            <p className="mt-5 text-xs text-slate-500">POST /investigate 로 보내는 내용 (alert 를 비우면 서버의 예시 알림을 쓴다)</p>
             <pre className="mt-5 whitespace-pre-wrap rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 font-mono text-[13px] leading-7 text-slate-700">
               {preview}
             </pre>
-          ) : a ? (
+            </>
+          ) : (
             <div
               className={`mt-5 rounded-lg border p-5 transition-colors ${
                 firing ? "border-red-300 bg-red-50/40" : "border-slate-200"
@@ -283,72 +287,20 @@ export default function Home() {
                 </span>
                 <span className="text-slate-500">{a.source}</span>
                 <span className="ml-auto tabular-nums text-slate-400">
-                  {firing ? a.fired_at : "—"}
+                  {firing ? a.value : "—"}
                 </span>
               </div>
-              <h3 className="mt-3 text-lg font-semibold">{a.service} 5xx 급증</h3>
+              <h3 className="mt-3 text-lg font-semibold">{a.service} 주문 실패 급증</h3>
               <p className="mt-1 text-sm text-slate-500">{a.rule}</p>
               <div className="mt-5 border-t border-slate-200/70 pt-4">
                 <ErrorChart spike={spike} />
               </div>
             </div>
-          ) : (
-            <p className="mt-5 rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">
-              이 시나리오는 팀에서 아직 정하지 않았습니다.
-            </p>
           )}
         </section>
       </div>
 
-      <section className="mt-8 rounded-lg border border-slate-200 bg-white p-7">
-        <h2 className="text-[13px] font-semibold text-slate-500">최근 알림</h2>
-        <table className="mt-4 w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-slate-200 text-slate-500">
-              <th className="px-3 py-3 font-medium">시각</th>
-              <th className="px-3 py-3 font-medium">알림</th>
-              <th className="px-3 py-3 font-medium">심각도</th>
-              <th className="px-3 py-3 font-medium">처리 경로</th>
-              <th className="px-3 py-3 font-medium">상태</th>
-            </tr>
-          </thead>
-          <tbody>
-            {RECENT.map((r) => (
-              <tr
-                key={r.time}
-                className="border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50"
-              >
-                <td className="px-3 py-4 tabular-nums">{r.time}</td>
-                <td className="px-3 py-4">{r.name}</td>
-                <td className="px-3 py-4">
-                  <span
-                    className={`inline-block rounded border px-1.5 py-0.5 text-xs font-bold ${
-                      r.sev === "P1"
-                        ? "border-red-600 text-red-600"
-                        : "border-slate-300 font-medium text-slate-500"
-                    }`}
-                  >
-                    {r.sev}
-                  </span>
-                </td>
-                <td className="px-3 py-4">{r.route}</td>
-                <td className="px-3 py-4">
-                  {r.status.includes("→") ? (
-                    <Link
-                      href="/investigate"
-                      className="text-slate-900 underline underline-offset-2"
-                    >
-                      {r.status}
-                    </Link>
-                  ) : (
-                    <span className="text-slate-500">{r.status}</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <InvestigationList />
     </div>
   );
 }

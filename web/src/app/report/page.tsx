@@ -4,29 +4,18 @@ import { useEffect, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { useTypewriter } from "../investigate/typewriter";
 import { Btn, Card, PageHead } from "@/components/ui";
+import { NoRun, Waiting } from "@/components/RunState";
+import { FOUND_BY_LABEL, collectRecords, hm } from "@/lib/agent";
+import { useRun } from "@/lib/run";
 
-const IDS = ["metric-db1-0210", "dblog-db1-0210-01", "apperr-order-0213-17"];
+const OUTCOME = {
+  recovered: "복구됨",
+  manual: "수동 대응 (복구안 두 번 반려)",
+  uncertain: "원인 불확실 · 사람에게 넘김",
+  failed: "조사 중 오류",
+} as const;
 
-const SAVED: [string, string][] = [
-  ["증상", "주문 API 5xx 급증, DB 쓰기 실패"],
-  ["원인", "db-1 디스크 가득 참"],
-  ["아니었던 원인", "배포 v2.4.1, 결제 API 지연, 트래픽 급증, 설정 변경"],
-  ["고친 방법", "[승인된 복구안]"],
-  ["결과", "02:28 정상 확인"],
-  ["재발 방지", "위에서 작성한 내용"],
-];
-
-function Sec({
-  title,
-  at,
-  s,
-  children,
-}: {
-  title: string;
-  at: number;
-  s: number;
-  children: React.ReactNode;
-}) {
+function Sec({ title, at, s, children }: { title: string; at: number; s: number; children: React.ReactNode }) {
   if (s < at) return null;
   return (
     <div className="animate-fade-up mt-6">
@@ -37,20 +26,41 @@ function Sec({
 }
 
 export default function ReportPage() {
+  const { runId, events, last } = useRun();
+  const report = last("report_ready")?.report;
+  const finished = last("finished");
   const [prevention, setPrevention] = useState("");
   const [showJson, setShowJson] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   // 에이전트가 초안을 쓰는 연출: 1~6 단계로 섹션이 하나씩 나타남
   const [s, setS] = useState(0);
   useEffect(() => {
-    if (s >= 6) return;
+    if (!report || s >= 6) return;
     const id = setTimeout(() => setS((x) => x + 1), s === 0 ? 400 : s === 1 ? 2600 : 900);
     return () => clearTimeout(id);
-  }, [s]);
-  const summary =
-    "02:10 db-1 디스크가 가득 차 쓰기가 실패했고, 02:13부터 주문 API가 500을 냈다. [승인된 복구안]으로 02:28 복구했다. (예: 오래된 로그 정리)";
+  }, [report, s]);
+  const summary = report?.summary ?? "";
   const typed = useTypewriter(summary, s >= 1, 18);
+
+  if (!runId) return <NoRun />;
+  if (!report) {
+    if (finished?.outcome === "failed")
+      return <Waiting text={`조사가 오류로 끝났어요. ${finished.message}`} back={{ href: "/", label: "다시 시작하기" }} />;
+    return <Waiting text="조사가 끝나면 에이전트가 보고서 초안을 써요…" />;
+  }
+
   const writing = s < 6;
+  const records = collectRecords(events);
+  const approvedBy = last("approval_decided");
+
+  const saved: [string, string][] = [
+    ["증상", report.title],
+    ["원인", report.cause ?? "원인 불확실"],
+    ["아니었던 원인", report.ruled_out.map((x) => x.cause).join(", ") || "없음"],
+    ["고친 방법", report.action],
+    ["결과", report.result],
+    ["재발 방지", "위에서 작성한 내용"],
+  ];
 
   return (
     <div>
@@ -63,6 +73,7 @@ export default function ReportPage() {
           ) : (
             <span className="inline-flex animate-fade-up items-center gap-1 text-xs font-medium text-emerald-700">
               <Check size={13} strokeWidth={3} /> 초안 완성
+              {finished && <span className="ml-2 text-slate-500">· 결과: {OUTCOME[finished.outcome]}</span>}
             </span>
           )
         }
@@ -72,94 +83,104 @@ export default function ReportPage() {
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_310px]">
         <div className="space-y-6">
           <Card>
-            <h2 className="text-lg font-bold">[P1] 주문 API 5xx 급증 사후 보고</h2>
+            <h2 className="text-lg font-bold">{report.title} 사후 보고</h2>
             <Sec title="요약" at={1} s={s}>
               {summary.slice(0, typed)}
-              {typed < summary.length && (
-                <span className="animate-pulse text-slate-400">▍</span>
-              )}
+              {typed < summary.length && <span className="animate-pulse text-slate-400">▍</span>}
             </Sec>
             <Sec title="타임라인" at={2} s={s}>
-              02:08 배포 v2.4.1 · 02:10 디스크 99.8% · 02:13 알림 · 02:22 승인 · 02:28 정상 확인
+              <ul>
+                {report.timeline.map((t) => (
+                  <li key={`${t.at}-${t.text}`}>
+                    <span className="mr-2 tabular-nums text-slate-500">{hm(t.at)}</span>
+                    <span className={t.role === "cause" ? "font-semibold text-red-600" : t.role === "unrelated" ? "text-slate-400" : ""}>
+                      {t.text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </Sec>
             <Sec title="원인과 근거" at={3} s={s}>
-              <p>디스크 99.8%, DB “공간 부족” 오류, API 에러 대부분이 쓰기 실패</p>
+              <p>{report.cause ?? "원인 불확실: 기록이 부족해 원인을 정하지 않았다"}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                {IDS.map((i) => (
-                  <span
-                    key={i}
-                    className="rounded-full border border-slate-400 px-3 py-1 font-mono text-xs"
-                  >
+                {report.evidence_ids.map((i) => (
+                  <span key={i} className="rounded-full border border-slate-400 px-3 py-1 font-mono text-xs">
                     {i}
                   </span>
                 ))}
-                <button
-                  onClick={() => setShowJson((v) => !v)}
-                  className="rounded-md border border-slate-900 bg-white px-3 py-1.5 text-sm font-bold"
-                >
-                  {showJson ? "근거 JSON 접기" : "근거 JSON 보기"}
-                </button>
+                {report.evidence_ids.length > 0 && (
+                  <button
+                    onClick={() => setShowJson((v) => !v)}
+                    className="rounded-md border border-slate-900 bg-white px-3 py-1.5 text-sm font-bold"
+                  >
+                    {showJson ? "근거 JSON 접기" : "근거 JSON 보기"}
+                  </button>
+                )}
               </div>
               {showJson && (
                 <pre className="mt-3 overflow-x-auto rounded-md bg-slate-900 p-4 font-mono text-xs leading-6 text-slate-100">
-                  {JSON.stringify({ evidence: IDS }, null, 2)}
+                  {JSON.stringify(
+                    report.evidence_ids.map((id) => records.get(id) ?? { id }),
+                    null,
+                    2,
+                  )}
                 </pre>
               )}
             </Sec>
             <Sec title="배제한 원인과 이유" at={4} s={s}>
-              <p>02:08 배포: 에러가 코드가 아닌 DB 쓰기에서 발생</p>
-              <p>결제 API 지연: 응답 시간이 평소 범위</p>
-              <p>트래픽 급증 (추가 확인): 요청량이 평소 범위</p>
-              <p>설정 변경 (추가 확인): 변경 기록 없음</p>
+              {report.ruled_out.length === 0 && <p className="text-slate-400">없음</p>}
+              {report.ruled_out.map((x) => (
+                <p key={x.cause}>
+                  {x.cause} ({FOUND_BY_LABEL[x.found_by]}): {x.reason}
+                </p>
+              ))}
             </Sec>
             <Sec title="조치" at={5} s={s}>
-              <p>[승인된 복구안] · 예: 오래된 로그 정리 (승인자: [승인자])</p>
-              <p className="text-slate-600">대안으로 승인됐다면 1차 반려 사유도 함께 기록</p>
+              <p>{report.action}</p>
+              <p className="text-slate-600">결과: {report.result}</p>
+              {approvedBy && (
+                <p className="text-slate-600">
+                  승인 기록: {approvedBy.round}차 {approvedBy.decision === "approved" ? "승인" : "반려"} · {hm(approvedBy.at)}
+                </p>
+              )}
             </Sec>
             <Sec title="재발 방지 (사람이 작성)" at={6} s={s}>
               <textarea
                 value={prevention}
                 onChange={(e) => setPrevention(e.target.value)}
-                placeholder="예: 디스크 80% 경고 규칙 추가, 로그 보관 기간 정리"
+                placeholder="예: payment 실패율 경고 규칙 추가"
                 className="h-24 w-full resize-none rounded-md border border-slate-400 p-3 text-sm"
               />
             </Sec>
           </Card>
 
           {!writing && (
-          <div className="animate-fade-up">
-          <Card title="과거 장애 기록에 저장할 내용">
-            <dl className="grid grid-cols-[110px_1fr] gap-y-3 text-sm">
-              {SAVED.map(([k, v]) => (
-                <div key={k} className="contents">
-                  <dt className="text-slate-600">{k}</dt>
-                  <dd>{k === "재발 방지" && prevention ? prevention : v}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-600">
-              벡터 DB에 저장되어 다음에 비슷한 장애가 나면 ② 조사에서 자동으로 찾아 쓴다.
-            </p>
-          </Card>
-          </div>
+            <div className="animate-fade-up">
+              <Card title="과거 장애 기록에 저장할 내용">
+                <dl className="grid grid-cols-[110px_1fr] gap-y-3 text-sm">
+                  {saved.map(([k, v]) => (
+                    <div key={k} className="contents">
+                      <dt className="text-slate-600">{k}</dt>
+                      <dd>{k === "재발 방지" && prevention ? prevention : v}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-600">
+                  다음에 비슷한 장애가 나면 ② 조사에서 자동으로 찾아 쓴다. (저장 기능은 아직 서버에 없음)
+                </p>
+              </Card>
+            </div>
           )}
         </div>
 
         <div className="space-y-4 lg:sticky lg:top-6">
           <Card title="확정하기">
-            <Btn
-              className="w-full py-3"
-              disabled={confirmed || writing}
-              onClick={() => setConfirmed(true)}
-            >
+            <Btn className="w-full py-3" disabled={confirmed || writing} onClick={() => setConfirmed(true)}>
               {confirmed ? "확정됨 · 처리 완료" : writing ? "초안 작성 중…" : "확정하고 저장"}
             </Btn>
             {confirmed && (
               <p className="animate-fade-up mt-3 flex items-center gap-1.5 text-sm font-medium text-emerald-700">
-                <Check size={15} strokeWidth={3} /> 과거 장애 기록에 저장했어요.{" "}
-                <a href="/history" className="underline underline-offset-2">
-                  보러 가기
-                </a>
+                <Check size={15} strokeWidth={3} /> 확정했어요. (서버 저장은 아직 연결 전)
               </p>
             )}
             <p className="mt-3 text-xs leading-5 text-slate-600">
@@ -174,16 +195,15 @@ export default function ReportPage() {
           </Card>
           <Card title="에이전트가 쓴 근거">
             <ul className="space-y-3 text-sm">
-              <li>도구 호출 8회 (추가 확인 2회 포함)</li>
-              <li>재조사 0회</li>
-              <li>참고한 과거 장애 2건</li>
+              <li>도구 호출 {report.tool_calls}회</li>
+              <li>재조사 {report.retries}회</li>
               <li>
                 <a href="/investigate" className="text-slate-900 underline underline-offset-2">
                   조사 기록 다시 보기
                 </a>
               </li>
               <li>
-                <a href="/analysis" className="text-slate-900 underline underline-offset-2">
+                <a href={report.cause ? "/analysis" : "/analysis/uncertain"} className="text-slate-900 underline underline-offset-2">
                   원인 분석 다시 보기
                 </a>
               </li>

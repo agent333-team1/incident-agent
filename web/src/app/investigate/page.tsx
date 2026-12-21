@@ -1,197 +1,433 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ArrowRight, Check, Loader2, RotateCcw } from "lucide-react";
-import { StatusBadge } from "@/components/ui";
-import { ResultViz } from "./viz";
-import { useTypewriter } from "./typewriter";
-import { WarRoom } from "./warroom";
+import { useState } from "react";
+import { ArrowRight, Check, ChevronDown, Loader2 } from "lucide-react";
+import { NoRun, RunTitle, Waiting } from "@/components/RunState";
 import {
-  AGENTS,
-  EXTRAS,
-  PAST_INCIDENTS,
-  ROUTER,
-  type Agent,
-  type Extra,
-  SECONDS_PER_TICK,
-  type Step,
-} from "./data";
+  AGENT_LABEL,
+  type AgentEvent,
+  type AgentName,
+  type AgentRecord,
+  type Chart,
+  CONFIDENCE_LABEL,
+  hm,
+  hms,
+} from "@/lib/agent";
+import { useRun } from "@/lib/run";
+import { ResultViz } from "./viz";
+import { CauseList, Chat, CONFIDENCE_WIDTH, topCause } from "./warroom";
+
+/*
+ * 조사 화면 (#21). 대시보드 형태:
+ *   맨 위 요약 칸 4개(알림 · 진행 · 유력 원인 · 담당)
+ *   왼쪽 "조사 흐름": 세 담당이 한 일을 시간 순서로 한 줄에 섞어서 보여 준다 (동시에 조사하는 게 보이게)
+ *   오른쪽: 원인 후보 · 지휘관 · 에이전트 대화
+ *   아래: Router 판단과 비슷한 과거 장애
+ */
 
 type Status = "대기" | "조사 중…" | "완료";
+type Who = AgentName | "router" | "commander" | "extra";
 
-const ACCENT = {
-  App: "bg-blue-500",
-  DB: "bg-violet-500",
-  Infra: "bg-emerald-500",
-} as const;
+const ALL_AGENTS: AgentName[] = ["service", "dependency", "infra"];
 
-const INITIAL = { App: "A", DB: "D", Infra: "I" } as const;
+const COLOR: Record<Who, { dot: string; text: string; chip: string; name: string }> = {
+  service: { dot: "bg-blue-500", text: "text-blue-700", chip: "bg-blue-50 text-blue-700", name: "서비스" },
+  dependency: { dot: "bg-violet-500", text: "text-violet-700", chip: "bg-violet-50 text-violet-700", name: "의존성" },
+  infra: { dot: "bg-emerald-500", text: "text-emerald-700", chip: "bg-emerald-50 text-emerald-700", name: "인프라" },
+  router: { dot: "bg-slate-900", text: "text-slate-900", chip: "bg-slate-100 text-slate-700", name: "Router" },
+  commander: { dot: "bg-slate-500", text: "text-slate-700", chip: "bg-slate-100 text-slate-700", name: "지휘관" },
+  extra: { dot: "bg-amber-500", text: "text-amber-700", chip: "bg-amber-50 text-amber-700", name: "추가 확인" },
+};
 
-function Thread({ step, t, accent }: { step: Step; t: number; accent: string }) {
-  const [thinking, setThinking] = useState(true);
-  useEffect(() => {
-    const id = setTimeout(() => setThinking(false), 600);
-    return () => clearTimeout(id);
-  }, []);
-  const n = useTypewriter(step.thought, !thinking);
-  const typed = !thinking && n >= step.thought.length;
-  const gotResult = typed && t >= step.resultAt;
+type Result = { summary: string; records: AgentRecord[]; chart: Chart | null };
 
-  return (
-    <div className="animate-fade-up relative pl-5">
-      <span className={`absolute left-0 top-2 h-2 w-2 rounded-full ${accent}`} />
-      {/* 생각 */}
-      <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] leading-6 text-slate-700">
-        <span className="mr-1.5 text-[11px] font-semibold text-slate-400">생각</span>
-        {thinking ? (
-          <span className="inline-flex items-end gap-0.5 pb-1 align-middle">
-            {[0, 150, 300].map((d) => (
-              <span
-                key={d}
-                className="h-1 w-1 animate-bounce rounded-full bg-slate-400"
-                style={{ animationDelay: `${d}ms` }}
-              />
-            ))}
-          </span>
-        ) : (
-          <>
-            {step.thought.slice(0, n)}
-            {!typed && <span className="ml-px animate-pulse text-slate-400">▍</span>}
-          </>
-        )}
-      </div>
-      {/* 도구 실행 */}
-      {typed && (
-        <div className="animate-fade-up mt-2 flex items-start gap-2">
-          <span className="mt-0.5 shrink-0 text-slate-400">
-            {gotResult ? (
-              <Check size={13} strokeWidth={3} className="text-emerald-600" />
-            ) : (
-              <Loader2 size={13} className="animate-spin" />
-            )}
-          </span>
-          <code className="break-all font-mono text-[11.5px] leading-5 text-slate-500">
-            {step.tool}
-          </code>
-        </div>
-      )}
-      {/* 결과 */}
-      {gotResult && (
-        <div className="animate-fade-up mt-3 rounded-lg border border-slate-200 p-3">
-          <p className="mb-2 text-[13px] font-medium text-slate-900">{step.result}</p>
-          <ResultViz viz={step.viz} />
-        </div>
-      )}
-    </div>
-  );
+/** 조사 흐름의 한 줄 */
+type Item =
+  | { kind: "router"; key: string; at: string; who: "router"; text: string }
+  | { kind: "step"; key: string; at: string; who: AgentName; thought: string; tool: string; result?: Result }
+  | { kind: "extra"; key: string; at: string; who: "extra"; title: string; summary?: string }
+  | { kind: "done"; key: string; at: string; who: AgentName; conclusion: string; unknowns: string[] }
+  | { kind: "retry"; key: string; at: string; who: "commander"; agent: AgentName; round: number; question: string }
+  | { kind: "verdict"; key: string; at: string; who: "commander"; text: string; uncertain: boolean };
+
+/** 전체 보기에서 묶는 단계: 분류 → 조사 → 정리·결론 */
+const PHASES = [
+  { id: "route", label: "분류", hint: "Router가 알림을 읽고 담당을 고름" },
+  { id: "look", label: "조사", hint: "담당들이 동시에 기록을 확인" },
+  { id: "wrap", label: "정리 · 결론", hint: "담당 정리와 지휘관 판단" },
+] as const;
+
+function phaseOf(i: Item): (typeof PHASES)[number]["id"] {
+  if (i.kind === "router") return "route";
+  if (i.kind === "done" || i.kind === "verdict") return "wrap";
+  return "look";
 }
 
-function AgentCard({ agent, t }: { agent: Agent; t: number }) {
-  const status: Status = t >= agent.doneAt ? "완료" : t >= 2 ? "조사 중…" : "대기";
-  const visible = agent.steps.filter((s) => t >= s.startAt);
+function toolText(tool: string, args: Record<string, unknown>) {
+  const inner = Object.entries(args)
+    .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+    .join(", ");
+  return `${tool}(${inner})`;
+}
+
+/** 이벤트를 시간 순서대로 조사 흐름 줄로 바꾼다. 도구 결과는 그 도구 호출 줄에 붙인다 */
+function timeline(events: AgentEvent[]): Item[] {
+  const items: Item[] = [];
+  for (const e of events) {
+    const key = String(e.seq);
+    if (e.type === "router_decision") {
+      items.push({ kind: "router", key, at: e.at, who: "router", text: `${e.severity}로 분류하고 담당 ${e.agents.length}명에게 보냈어요` });
+    } else if (e.type === "tool_call") {
+      items.push({ kind: "step", key: e.call_id, at: e.at, who: e.agent, thought: e.thought, tool: toolText(e.tool, e.args) });
+    } else if (e.type === "tool_result") {
+      const step = items.find((i) => i.kind === "step" && i.key === e.call_id);
+      if (step?.kind === "step") step.result = { summary: e.summary, records: e.records, chart: e.chart };
+    } else if (e.type === "extra_check_started") {
+      items.push({ kind: "extra", key: `x-${e.check_id}`, at: e.at, who: "extra", title: e.title });
+    } else if (e.type === "extra_check_done") {
+      const x = items.find((i) => i.kind === "extra" && i.key === `x-${e.check_id}`);
+      if (x?.kind === "extra") x.summary = e.summary;
+    } else if (e.type === "agent_done") {
+      items.push({ kind: "done", key, at: e.at, who: e.report.agent, conclusion: e.report.conclusion, unknowns: e.report.unknowns });
+    } else if (e.type === "retry_requested") {
+      items.push({ kind: "retry", key, at: e.at, who: "commander", agent: e.agent, round: e.round, question: e.question });
+    } else if (e.type === "analysis_done") {
+      items.push({ kind: "verdict", key, at: e.at, who: "commander", text: `원인은 "${e.diagnosis.cause}"로 정리했어요`, uncertain: false });
+    } else if (e.type === "cause_uncertain") {
+      items.push({ kind: "verdict", key, at: e.at, who: "commander", text: "근거가 부족해 원인을 지어내지 않고 사람에게 넘겨요", uncertain: true });
+    }
+  }
+  return items;
+}
+
+function Card({
+  title,
+  right,
+  className = "",
+  children,
+}: {
+  title: string;
+  right?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2.5 font-semibold">
-          <span
-            className={`grid h-7 w-7 place-items-center rounded-full text-xs font-bold text-white ${ACCENT[agent.key]}`}
-          >
-            {INITIAL[agent.key]}
-          </span>
-          {agent.name}
-        </h3>
-        <StatusBadge status={status} />
+    <section className={`rounded-xl bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70 ${className}`}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">{title}</h2>
+        {right}
       </div>
-      <div className="relative mt-5 space-y-5">
-        <span className="absolute bottom-2 left-[3px] top-3 w-px bg-slate-200" />
-        {visible.length === 0 && (
-          <p className="pl-5 text-sm text-slate-400">Router의 지시를 기다리는 중</p>
-        )}
-        {visible.map((s) => (
-          <Thread key={s.tool} step={s} t={t} accent={ACCENT[agent.key]} />
-        ))}
-      </div>
-      <div className="mt-5 border-t border-slate-100 pt-3 text-sm">
-        {status === "완료" ? (
-          <p className="animate-fade-up">
-            <span className="mr-1.5 text-[11px] font-semibold text-slate-400">요약</span>
-            <b className="font-semibold">{agent.summary}</b>
-          </p>
-        ) : (
-          <span className="text-slate-400">요약은 조사가 끝나면 표시</span>
-        )}
-      </div>
+      {children}
     </section>
   );
 }
 
-function Toggle({ on }: { on: boolean }) {
+function StatusText({ status }: { status: Status }) {
+  if (status === "완료") return <span className="text-xs font-semibold text-emerald-600">완료</span>;
+  if (status === "조사 중…")
+    return (
+      <span className="flex items-center gap-1 text-xs font-semibold text-amber-600">
+        <Loader2 size={11} className="animate-spin" />
+        조사 중
+      </span>
+    );
+  return <span className="text-xs font-medium text-slate-400">대기</span>;
+}
+
+function Row({ item }: { item: Item }) {
+  const c = COLOR[item.who];
+  const running = (item.kind === "step" && !item.result) || (item.kind === "extra" && !item.summary);
   return (
-    <span
-      className={`relative inline-block h-6 w-10 shrink-0 rounded-full transition ${
-        on ? "bg-slate-900" : "bg-slate-300"
+    <li
+      className={`animate-fade-up grid grid-cols-[64px_16px_1fr] gap-3 rounded-lg px-3 py-3 transition-colors ${
+        running ? "bg-amber-50/70" : "hover:bg-slate-50"
       }`}
     >
-      <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-          on ? "left-[18px]" : "left-0.5"
-        }`}
-      />
+      <span className="pt-0.5 font-mono text-[11px] tabular-nums text-slate-400">{hms(item.at)}</span>
+      <span className="flex justify-center pt-1.5">
+        <span className={`h-2.5 w-2.5 rounded-full ${c.dot} ${running ? "animate-pulse" : ""}`} />
+      </span>
+      <div className="min-w-0 text-sm">
+        {item.kind === "router" && (
+          <p className="leading-6">
+            <b className={c.text}>{c.name}</b> {item.text}
+          </p>
+        )}
+
+        {item.kind === "step" && (
+          <>
+            <p className="leading-6">
+              <b className={c.text}>{c.name}</b> {item.thought}
+            </p>
+            <p className={`mt-0.5 break-all font-mono text-[11px] ${running ? "text-amber-700" : "text-slate-400"}`}>
+              {running ? "⟳ " : ""}
+              {item.tool}
+              {running && " 실행 중"}
+            </p>
+            {item.result && (
+              <div className="animate-fade-up mt-2.5 max-w-[560px] rounded-lg border border-slate-200 bg-white px-3.5 py-3">
+                <p className="text-[13px] font-semibold text-slate-900">{item.result.summary}</p>
+                {item.result.chart && (
+                  <div className="mt-2">
+                    <ResultViz viz={item.result.chart} />
+                  </div>
+                )}
+                {item.result.records.length > 0 ? (
+                  <p className="mt-2 break-all font-mono text-[10.5px] text-slate-400">
+                    기록 ID: {item.result.records.map((r) => r.id).join(", ")}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-[11px] text-amber-700">기록 없음 · 정상이 아니라 확인하지 못한 것</p>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {item.kind === "extra" && (
+          <>
+            <p className="leading-6">
+              <b className={c.text}>{c.name}</b> {item.title} 여부를 확인할게요
+            </p>
+            {item.summary && (
+              <p className="animate-fade-up mt-2 inline-flex rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[13px]">
+                {item.summary}
+              </p>
+            )}
+          </>
+        )}
+
+        {item.kind === "done" && (
+          <div className="border-l-2 border-slate-300 pl-3">
+            <p className="text-[11px] font-semibold text-slate-400">{AGENT_LABEL[item.who]} 정리</p>
+            <p className="mt-0.5 font-semibold text-slate-900">{item.conclusion}</p>
+            {item.unknowns.length > 0 && (
+              <p className="mt-1 text-xs text-amber-700">확인하지 못한 것: {item.unknowns.join(", ")}</p>
+            )}
+          </div>
+        )}
+
+        {item.kind === "verdict" && (
+          <p className="leading-6">
+            <b className={c.text}>지휘관</b> {item.text}
+          </p>
+        )}
+
+        {item.kind === "retry" && (
+          <p className="leading-6">
+            <b className={c.text}>{c.name}</b>{" "}
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">
+              재조사 {item.round}회
+            </span>{" "}
+            {AGENT_LABEL[item.agent]}에게: “{item.question}”
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Tag({ who }: { who: Who }) {
+  const c = COLOR[who];
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${c.chip}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${c.dot}`} />
+      {c.name}
     </span>
   );
 }
 
-export default function InvestigatePage() {
-  const [t, setT] = useState(0);
-  const [run, setRun] = useState(0);
-  const [open, setOpen] = useState(true);
-  const [enabled, setEnabled] = useState<Record<string, boolean>>(
-    Object.fromEntries(EXTRAS.map((e) => [e.id, !!e.preset])),
-  );
-  const [userStart, setUserStart] = useState<Record<string, number>>({});
+/** 전체 보기의 한 줄: 짧게 보여 주고, 누르면 도구·차트·기록까지 펼친다 */
+function CompactRow({ item }: { item: Item }) {
+  const [open, setOpen] = useState(false);
+  const running = (item.kind === "step" && !item.result) || (item.kind === "extra" && !item.summary);
+  const expandable = item.kind === "step" && !!item.result;
 
-  const times = (e: Extra) =>
-    userStart[e.id] !== undefined
-      ? { startAt: userStart[e.id], resultAt: userStart[e.id] + 3 }
-      : e.preset;
-  const extraStatus = (e: Extra): Status => {
-    const tm = times(e);
-    if (!tm || t < tm.startAt) return "대기";
-    return t >= tm.resultAt ? "완료" : "조사 중…";
-  };
+  if (item.kind === "verdict") {
+    return (
+      <li className={`animate-fade-up mx-3 my-1 rounded-lg px-4 py-3 text-sm ${item.uncertain ? "bg-amber-50 text-amber-900" : "bg-slate-900 text-white"}`}>
+        <span className="mr-2 text-[11px] font-semibold opacity-60">지휘관 결론</span>
+        <b className="font-semibold">{item.text}</b>
+      </li>
+    );
+  }
 
-  const activeExtras = EXTRAS.filter((e) => enabled[e.id]);
-  const routerDone = t >= ROUTER.doneAt;
-  const rows: { name: string; status: Status }[] = [
-    ...AGENTS.map((a) => ({
-      name: a.name,
-      status: (t >= a.doneAt ? "완료" : t >= 2 ? "조사 중…" : "대기") as Status,
-    })),
-    ...activeExtras.map((e) => ({ name: e.title, status: extraStatus(e) })),
-  ];
-  const done = rows.filter((r) => r.status === "완료").length;
-  const allDone = routerDone && done === rows.length;
-
-  useEffect(() => {
-    if (allDone) return;
-    const id = setInterval(() => setT((x) => x + 1), 900);
-    return () => clearInterval(id);
-  }, [allDone, run]);
-
-  const replay = () => {
-    setT(0);
-    setRun((r) => r + 1);
-    setUserStart({});
-    setEnabled(Object.fromEntries(EXTRAS.map((e) => [e.id, !!e.preset])));
-  };
+  let main: React.ReactNode = null;
+  let sub: React.ReactNode = null;
+  if (item.kind === "router") main = item.text;
+  if (item.kind === "step") {
+    main = item.thought;
+    sub = item.result ? item.result.summary : null;
+  }
+  if (item.kind === "extra") {
+    main = `${item.title} 여부 확인`;
+    sub = item.summary ?? null;
+  }
+  if (item.kind === "done") {
+    main = <b className="font-semibold text-slate-900">{item.conclusion}</b>;
+    sub = item.unknowns.length > 0 ? <span className="text-amber-700">확인하지 못한 것: {item.unknowns.join(", ")}</span> : null;
+  }
+  if (item.kind === "retry") main = `재조사 ${item.round}회 · ${AGENT_LABEL[item.agent]}에게 “${item.question}”`;
 
   return (
-    <div>
-      <div className="mb-7 flex items-start justify-between gap-4 animate-fade-up">
+    <li className="animate-fade-up">
+      <button
+        type="button"
+        disabled={!expandable}
+        onClick={() => setOpen((v) => !v)}
+        className={`grid w-full grid-cols-[60px_76px_1fr_16px] items-start gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
+          running ? "bg-amber-50/70" : expandable ? "hover:bg-slate-50" : ""
+        } ${open ? "bg-slate-50" : ""}`}
+      >
+        <span className="pt-0.5 font-mono text-[11px] tabular-nums text-slate-400">{hms(item.at)}</span>
+        <span className="pt-px">
+          <Tag who={item.who} />
+        </span>
+        <span className="min-w-0">
+          <span className="block leading-6 text-slate-700">
+            {item.kind === "done" && <span className="mr-1.5 text-[11px] font-semibold text-slate-400">정리</span>}
+            {main}
+          </span>
+          {running ? (
+            <span className="mt-0.5 flex items-center gap-1.5 text-xs text-amber-700">
+              <Loader2 size={11} className="animate-spin" />
+              기록 확인 중
+            </span>
+          ) : (
+            sub && (
+              <span className="mt-0.5 flex items-start gap-1.5 text-[13px] font-medium text-slate-900">
+                {item.kind !== "done" && <span className="text-slate-300">→</span>}
+                <span>{sub}</span>
+              </span>
+            )
+          )}
+        </span>
+        <span className="pt-1 text-slate-300">
+          {expandable && <ChevronDown size={14} className={`transition-transform ${open ? "rotate-180" : ""}`} />}
+        </span>
+      </button>
+      {open && item.kind === "step" && item.result && (
+        <div className="animate-fade-up mb-2 ml-[163px] mr-3 rounded-lg border border-slate-200 px-3.5 py-3">
+          <p className="break-all font-mono text-[11px] text-slate-400">{item.tool}</p>
+          {item.result.chart && (
+            <div className="mt-2 max-w-[480px]">
+              <ResultViz viz={item.result.chart} />
+            </div>
+          )}
+          {item.result.records.length > 0 ? (
+            <p className="mt-2 break-all font-mono text-[10.5px] text-slate-400">
+              기록 ID: {item.result.records.map((r) => r.id).join(", ")}
+            </p>
+          ) : (
+            <p className="mt-2 text-[11px] text-amber-700">기록 없음 · 정상이 아니라 확인하지 못한 것</p>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** 전체 보기: 단계별로 묶어서 보여 준다 */
+function Overview({ items }: { items: Item[] }) {
+  return (
+    <div className="mt-3 space-y-5">
+      {PHASES.map((ph, n) => {
+        const list = items.filter((i) => phaseOf(i) === ph.id);
+        if (list.length === 0) return null;
+        return (
+          <section key={ph.id}>
+            <div className="mb-1 flex items-center gap-2 px-0">
+              <span className="grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-[10px] font-bold text-white">
+                {n + 1}
+              </span>
+              <h3 className="text-[13px] font-semibold text-slate-900">{ph.label}</h3>
+              <span className="text-xs text-slate-400">{ph.hint}</span>
+              <span className="ml-auto text-xs tabular-nums text-slate-400">{list.length}건</span>
+            </div>
+            <ol className="-mx-3 space-y-px">
+              {list.map((i) => (
+                <CompactRow key={i.key} item={i} />
+              ))}
+            </ol>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function NextButton({ href, analysis }: { href: string; analysis: boolean }) {
+  return (
+    <Link
+      href={href}
+      className="group flex animate-fade-up items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+    >
+      {analysis ? "원인 분석 보기" : "원인 불확실 · 결과 보기"}
+      <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
+    </Link>
+  );
+}
+
+export default function InvestigatePage() {
+  const { runId, events, all, last } = useRun();
+  const [filter, setFilter] = useState<AgentName | "all">("all");
+  if (!runId) return <NoRun />;
+
+  const alert = last("alert_received");
+  const router = last("router_decision");
+  if (!router) return <Waiting text="Router가 알림을 읽고 있어요…" />;
+
+  const analysis = last("analysis_done");
+  const uncertain = last("cause_uncertain");
+  const retries = all("retry_requested");
+
+  const agents = router.agents.map((name) => {
+    const started = events.findLast((e) => e.type === "agent_started" && e.agent === name);
+    const done = events.findLast((e) => e.type === "agent_done" && e.report.agent === name);
+    const status: Status = !started ? "대기" : done && done.seq > started.seq ? "완료" : "조사 중…";
+    return { name, status };
+  });
+  const extras = all("extra_check_started").map((s) => ({
+    id: s.check_id,
+    title: s.title,
+    status: (all("extra_check_done").some((d) => d.check_id === s.check_id) ? "완료" : "조사 중…") as Status,
+  }));
+  const total = agents.length + extras.length;
+  const doneCount = [...agents, ...extras].filter((r) => r.status === "완료").length;
+
+  const items = timeline(events);
+  const shown = filter === "all" ? items : items.filter((i) => i.who === filter);
+  // 지휘관이 원인을 정했으면 그 결론을, 아니면 담당 보고 중 가장 확신 높은 후보를 보여 준다
+  const top = topCause(events);
+  const lead = analysis
+    ? { cause: analysis.diagnosis.cause, confidence: analysis.diagnosis.confidence, by: "지휘관 결론" }
+    : top?.confidence
+      ? { cause: top.cause, confidence: top.confidence, by: `${AGENT_LABEL[top.by]} 보고` }
+      : undefined;
+  const next = analysis ? "/analysis" : uncertain ? "/analysis/uncertain" : null;
+  const excluded = ALL_AGENTS.filter((a) => !router.agents.includes(a));
+
+  const elapsed = alert
+    ? Math.max(0, Math.round((Date.parse(events[events.length - 1].at) - Date.parse(alert.at)) / 1000))
+    : 0;
+  const clock = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
+
+  const commanderText = analysis
+    ? `근거가 모였어요. 원인은 "${analysis.diagnosis.cause}"로 정리했어요.`
+    : uncertain
+      ? "재조사를 해도 근거가 부족해요. 원인을 지어내지 않고 사람에게 넘길게요."
+      : retries.length > 0
+        ? `${AGENT_LABEL[retries[retries.length - 1].agent]}에게 한 번 더 확인을 요청했어요.`
+        : "근거가 모이는 중이에요. 담당 보고를 기다리고 있어요.";
+
+  return (
+    <div className="space-y-5">
+      {/* 제목 */}
+      <div className="flex animate-fade-up items-end justify-between gap-4">
         <div>
           <p className="flex items-center gap-2 text-sm font-semibold text-slate-500">
-            {allDone ? (
+            {next ? (
               <span className="text-emerald-600">조사 완료</span>
             ) : (
               <>
@@ -200,285 +436,232 @@ export default function InvestigatePage() {
               </>
             )}
           </p>
-          <h1 className="mt-3 flex items-center gap-3 text-[28px] font-semibold tracking-tight">
-            <span className="rounded border border-red-600 px-1.5 py-0.5 text-[13px] font-bold leading-none text-red-600">
-              P1
-            </span>
-            주문 API 5xx 급증
-          </h1>
-          <p className="mt-3 text-[15px] text-slate-600">
-            02:13 알림 · 세 담당이 동시에 조사한다
-          </p>
+          <RunTitle />
         </div>
-        <div className="flex items-center gap-4">
-          <span className="text-[13px] text-slate-500">
-            조사 경과{" "}
-            <b className="font-semibold tabular-nums text-slate-900">
-              {String(Math.floor((t * SECONDS_PER_TICK) / 60)).padStart(2, "0")}:
-              {String((t * SECONDS_PER_TICK) % 60).padStart(2, "0")}
-            </b>
+        {next ? (
+          <NextButton href={next} analysis={!!analysis} />
+        ) : (
+          <span className="flex items-center gap-2 rounded-lg bg-white px-5 py-3 text-sm font-medium text-slate-400 ring-1 ring-slate-200">
+            <Loader2 size={14} className="animate-spin" />
+            지휘관 판단 기다리는 중
           </span>
-        <button
-          onClick={replay}
-          className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:border-slate-900 hover:text-slate-900"
-        >
-          <RotateCcw size={14} /> 다시 재생
-        </button>
-        </div>
+        )}
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[1fr_300px]">
-        <div className="space-y-6">
-          {/* Router */}
-          <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-            <div className="p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 font-bold">
-                  Router
-                  <span className="rounded border border-slate-200 px-1.5 py-0.5 text-xs font-normal text-slate-500">
-                    분류 LLM · 도구 없음
-                  </span>
-                </h2>
-                <StatusBadge status={routerDone ? "완료" : "조사 중…"} />
-              </div>
-              <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-4 text-sm leading-6">
-                <p>
-                  <b>입력</b> {ROUTER.input}
-                </p>
-                <p className="text-slate-500">{ROUTER.similar}</p>
-                {routerDone ? (
-                  <p className="mt-2 animate-fade-up">
-                    <b>생각</b> {ROUTER.thought}
-                  </p>
-                ) : (
-                  <div className="mt-3 space-y-2">
-                    <div className="h-3 w-full animate-pulse rounded bg-slate-200" />
-                    <div className="h-3 w-2/3 animate-pulse rounded bg-slate-200" />
-                  </div>
-                )}
-              </div>
-              {routerDone && (
-                <div className="mt-5 grid animate-fade-up gap-6 md:grid-cols-[120px_1fr_1fr]">
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-500">심각도 판정</h3>
-                    <p className="mt-2 text-4xl font-bold text-red-600">
-                      {ROUTER.severity}
-                    </p>
-                    <p className="text-sm text-slate-500">→ {ROUTER.route}</p>
-                  </div>
-                  <div className="text-sm">
-                    <h3 className="text-xs font-bold text-slate-500">선택한 담당</h3>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {ROUTER.agents.map((a) => (
-                        <span
-                          key={a}
-                          className="rounded border border-slate-900 px-2 py-0.5 text-xs font-semibold text-slate-900"
-                        >
-                          ✓ {a}
-                        </span>
-                      ))}
-                    </div>
-                    <p className="mt-3 text-xs text-slate-500">제외한 담당: 없음</p>
-                  </div>
-                  <div className="text-sm leading-7">
-                    <h3 className="text-xs font-bold text-slate-500">
-                      조사 범위 (각 담당에 전달)
-                    </h3>
-                    <p className="mt-2">
-                      시간: <b>{ROUTER.scope.time}</b>
-                    </p>
-                    <p>대상: {ROUTER.scope.targets}</p>
-                  </div>
-                </div>
-              )}
-              <p className="mt-5 border-t border-slate-100 pt-3 text-xs text-slate-500">
-                {ROUTER.rule}
+      {/* 요약 칸 4개 */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[1.35fr_1fr_1.2fr_1fr]">
+        <Card title="알림">
+          {alert ? (
+            <>
+              <p className="mt-2 truncate text-[15px] font-semibold">
+                {alert.alert.service} · {alert.alert.rule}
               </p>
-            </div>
-          </section>
-
-          <WarRoom t={t} />
-
-          {/* 비슷한 과거 장애 */}
-          <section className="rounded-lg border border-slate-200 bg-white p-6">
-            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-slate-500">
-              비슷한 과거 장애
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              알림이 오면 과거 장애 기록(벡터 DB)에서 증상이 비슷한 기록을 자동으로 찾아 세 담당에게 전달한다.
-              과거 원인은 참고만 하고, 이번 원인은 새로 조사한 근거로 정한다.
-            </p>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              {PAST_INCIDENTS.map((p) => (
-                <div
-                  key={p.title}
-                  className="rounded-lg border border-slate-200 p-5 text-sm transition hover:border-slate-400 hover:"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-bold">{p.title}</h3>
-                    <span className="shrink-0 rounded border border-slate-200 px-1.5 py-0.5 text-xs text-slate-500">
-                      비슷한 정도 [예시 %]
-                    </span>
-                  </div>
-                  <dl className="mt-3 grid grid-cols-[64px_1fr] gap-y-2">
-                    <dt className="text-slate-500">발생</dt>
-                    <dd>{p.when}</dd>
-                    <dt className="text-slate-500">증상</dt>
-                    <dd>{p.symptom}</dd>
-                    <dt className="text-slate-500">원인</dt>
-                    <dd>{p.cause}</dd>
-                    <dt className="text-slate-500">고친 방법</dt>
-                    <dd>{p.fix}</dd>
-                  </dl>
-                  <p className="mt-4 border-t border-slate-100 pt-3">
-                    <b>이번 조사에 반영</b> {p.applied}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* 세 담당 */}
-          <div className="grid gap-4 md:grid-cols-3">
-            {AGENTS.map((a) => (
-              <AgentCard key={a.key} agent={a} t={t} />
-            ))}
-          </div>
-
-          {/* 추가 확인 */}
-          <section className="rounded-lg border border-slate-200 bg-white p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-[13px] font-semibold text-slate-500">
-                  추가 확인
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-slate-600">
-                  세 담당 범위 밖의 원인을 골라 더 확인한다. 켜면 바로 조사를 시작하고, 끝난 항목은 근거로 남아 끌 수 없다.
-                </p>
-              </div>
-              <button
-                onClick={() => setOpen((v) => !v)}
-                className="shrink-0 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold hover:border-slate-900"
+              <p
+                className={`mt-2 text-4xl font-bold tracking-tight ${router.severity === "P1" ? "text-red-600" : "text-slate-900"}`}
               >
-                {open ? "추가 확인 접기" : "추가 확인 펼치기"}
-              </button>
-            </div>
+                {alert.alert.value}
+              </p>
+              <p className="mt-2 text-xs text-slate-400">
+                {alert.alert.source} · {hm(alert.alert.fired_at)} 발생
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-slate-400">알림 정보를 기다리는 중</p>
+          )}
+        </Card>
 
-            {open && (
-              <>
-                <div className="mt-5 grid gap-3 md:grid-cols-2">
-                  {EXTRAS.map((e) => {
-                    const on = enabled[e.id];
-                    const st = on ? extraStatus(e) : "대기";
-                    const locked = on && st === "완료";
-                    return (
-                      <button
-                        key={e.id}
-                        disabled={locked}
-                        onClick={() => {
-                          setEnabled((p) => ({ ...p, [e.id]: !p[e.id] }));
-                          if (!on) setUserStart((p) => ({ ...p, [e.id]: t }));
-                        }}
-                        className={`flex items-center gap-3 rounded-lg px-4 py-3 text-left transition disabled:cursor-not-allowed ${
-                          on
-                            ? "border border-slate-900 bg-slate-50"
-                            : "border border-slate-200 bg-white hover:border-slate-400"
-                        }`}
-                      >
-                        <Toggle on={on} />
-                        <span className="flex-1">
-                          <span className="block text-sm font-bold">{e.title}</span>
-                          <span className="block text-xs text-slate-500">{e.desc}</span>
-                        </span>
-                        {on && <StatusBadge status={st} />}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {activeExtras.length > 0 && (
-                  <div className="mt-5 grid gap-4 md:grid-cols-2">
-                    {activeExtras.map((e) => {
-                      const st = extraStatus(e);
-                      return (
-                        <div
-                          key={e.id}
-                          className="animate-fade-up rounded-lg border border-slate-200 bg-slate-50/60 p-4 text-sm"
-                        >
-                          <div className="flex items-center justify-between">
-                            <h3 className="font-bold">{e.title}</h3>
-                            <StatusBadge status={st} />
-                          </div>
-                          <code className="mt-3 block break-all rounded-md bg-slate-100 px-3 py-2 font-mono text-[12px] leading-5 text-slate-700">
-                            {e.tool}
-                          </code>
-                          {st === "완료" ? (
-                            <p className="mt-2 animate-fade-up text-slate-900">
-                              <b className="mr-1 text-slate-500">결과</b>
-                              {e.result}
-                            </p>
-                          ) : (
-                            <p className="mt-2 text-slate-500">결과 기다리는 중…</p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        </div>
-
-        {/* 조사 진행 사이드 */}
-        <aside className="rounded-lg border border-slate-200 bg-white p-6 lg:sticky lg:top-40">
-          <h2 className="text-[13px] font-semibold text-slate-500">
-            조사 진행
-          </h2>
-          <p className="mt-4 text-3xl font-semibold tracking-tight">
-            {done} <span className="text-slate-400">/ {rows.length}</span>{" "}
-            <span className="text-lg font-bold text-slate-600">완료</span>
+        <Card title="진행">
+          <p className="mt-2 text-4xl font-bold tabular-nums tracking-tight">
+            {doneCount}
+            <span className="text-2xl text-slate-300">/{total}</span>
           </p>
-          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100">
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-slate-900 transition-all duration-700"
-              style={{ width: `${rows.length ? (done / rows.length) * 100 : 0}%` }}
+              className={`h-full rounded-full transition-[width] duration-700 ${
+                total > 0 && doneCount === total ? "bg-emerald-500" : "bg-slate-900"
+              }`}
+              style={{ width: `${total ? (doneCount / total) * 100 : 0}%` }}
             />
           </div>
-          <ul className="mt-4 text-sm">
-            {rows.map((r) => (
-              <li
-                key={r.name}
-                className="flex items-center justify-between border-b border-slate-100 py-2.5 last:border-0"
-              >
-                <span>{r.name}</span>
-                <StatusBadge status={r.status} />
+          <p className="mt-2 text-xs text-slate-400">
+            경과 <b className="font-semibold tabular-nums text-slate-600">{clock}</b> · 재조사{" "}
+            <b className="font-semibold tabular-nums text-slate-600">{retries.length}</b>/2
+          </p>
+        </Card>
+
+        <Card title={analysis ? "원인 (지휘관 결론)" : "유력 원인"}>
+          {lead ? (
+            <>
+              <p className="mt-2 line-clamp-2 text-[15px] font-semibold leading-6">{lead.cause}</p>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-700 ${
+                    lead.confidence === "high" ? "bg-red-500" : "bg-amber-500"
+                  }`}
+                  style={{ width: `${CONFIDENCE_WIDTH[lead.confidence]}%` }}
+                />
+              </div>
+              <p className="mt-2 text-xs text-slate-400">
+                확신 {CONFIDENCE_LABEL[lead.confidence]} · {lead.by}
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-slate-400">담당 보고를 기다리는 중</p>
+          )}
+        </Card>
+
+        <Card title="담당">
+          <ul className="mt-3 space-y-2 text-sm">
+            {agents.map((a) => (
+              <li key={a.name} className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <span className={`h-2 w-2 rounded-full ${COLOR[a.name].dot}`} />
+                  {COLOR[a.name].name}
+                </span>
+                <StatusText status={a.status} />
+              </li>
+            ))}
+            {extras.map((x) => (
+              <li key={x.id} className="flex items-center justify-between gap-2 text-slate-500">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                  <span className="truncate">{x.title}</span>
+                </span>
+                <StatusText status={x.status} />
               </li>
             ))}
           </ul>
-          <div className="mt-4 flex justify-between border-t border-slate-100 pt-4 text-sm text-slate-500">
-            <span>재조사</span>
-            <span>0회 / 최대 2회</span>
-          </div>
-          <p className="mt-3 text-sm leading-6 text-slate-500">
-            모두 끝나면 자동으로 결과를 모아 ③ 원인 분석으로 넘어간다.
-          </p>
-          {allDone ? (
-            <Link
-              href="/analysis"
-              className="mt-4 flex w-full animate-fade-up items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-700"
-            >
-              원인 분석 보기 <ArrowRight size={16} />
-            </Link>
+        </Card>
+      </div>
+
+      {/* 조사 흐름 + 오른쪽 칸 */}
+      <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
+        <Card
+          title="조사 흐름"
+          right={
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {(["all", ...router.agents] as const).map((f) => {
+                const active = filter === f;
+                return (
+                  <button
+                    key={f}
+                    onClick={() => setFilter(f)}
+                    className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                      active
+                        ? "bg-slate-900 text-white"
+                        : f === "all"
+                          ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          : `${COLOR[f].chip} hover:brightness-95`
+                    }`}
+                  >
+                    {f === "all" ? "전체" : COLOR[f].name}
+                  </button>
+                );
+              })}
+            </div>
+          }
+        >
+          {shown.length === 0 ? (
+            <p className="py-8 text-center text-sm text-slate-400">아직 조사한 내용이 없어요</p>
+          ) : filter === "all" ? (
+            <Overview items={items} />
           ) : (
-            <button
-              disabled
-              className="mt-4 w-full rounded-lg border border-slate-200 bg-slate-50 py-3 text-sm font-bold text-slate-400"
-            >
-              조사가 끝나면 이동할 수 있어요
-            </button>
+            <ol className="-mx-3 -mb-2 mt-3 space-y-0.5">
+              {shown.map((i) => (
+                <Row key={i.key} item={i} />
+              ))}
+            </ol>
           )}
-        </aside>
+        </Card>
+
+        <div className="space-y-5 lg:sticky lg:top-[118px]">
+          <Card title="원인 후보" right={<span className="text-[11px] text-slate-400">보고마다 바뀜</span>}>
+            <div className="mt-4">
+              <CauseList events={events} />
+            </div>
+          </Card>
+
+          <Card title="지휘관">
+            <p className="mt-3 text-sm leading-6 text-slate-700">{commanderText}</p>
+            {next ? (
+              <div className="mt-4">
+                <NextButton href={next} analysis={!!analysis} />
+              </div>
+            ) : (
+              <p className="mt-2 text-xs leading-5 text-slate-400">
+                지휘관이 보고를 모아 원인을 정하면 ③ 원인 분석으로 넘어갈 수 있어요.
+              </p>
+            )}
+          </Card>
+
+          <Card title="에이전트 대화">
+            <div className="mt-4">
+              <Chat events={events} />
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* 조사 배경: Router 판단 · 비슷한 과거 장애 */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card
+          title="Router 판단"
+          right={
+            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600">
+              <Check size={12} strokeWidth={3} />
+              완료
+            </span>
+          }
+        >
+          <p className="mt-3 text-sm leading-6 text-slate-700">{router.thought}</p>
+          <dl className="mt-4 grid grid-cols-[88px_1fr] gap-y-2.5 text-sm">
+            <dt className="text-slate-400">심각도</dt>
+            <dd>
+              <b className={router.severity === "P1" ? "text-red-600" : ""}>{router.severity}</b>
+              <span className="text-slate-500"> → {router.route === "investigate" ? "조사 시작" : "기록만 남김"}</span>
+            </dd>
+            <dt className="text-slate-400">보낸 담당</dt>
+            <dd className="flex flex-wrap items-center gap-1.5">
+              {router.agents.map((a) => (
+                <span key={a} className={`rounded-full px-2 py-0.5 text-xs font-medium ${COLOR[a].chip}`}>
+                  {AGENT_LABEL[a]}
+                </span>
+              ))}
+              {excluded.length > 0 && (
+                <span className="text-xs text-slate-400">제외: {excluded.map((a) => AGENT_LABEL[a]).join(", ")}</span>
+              )}
+            </dd>
+            <dt className="text-slate-400">조사 범위</dt>
+            <dd>
+              {hm(router.scope.start)} ~ {hm(router.scope.end)} · {router.scope.targets.join(" · ")}
+            </dd>
+          </dl>
+        </Card>
+
+        <Card title="비슷한 과거 장애" right={<span className="text-[11px] text-slate-400">참고만, 원인은 새로 조사</span>}>
+          {router.similar_incidents.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-400">비슷한 과거 장애가 없어요</p>
+          ) : (
+            <ul className="mt-3 space-y-3">
+              {router.similar_incidents.map((p) => (
+                <li key={p.id} className="rounded-lg border border-slate-200 p-4 text-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <b>{p.title}</b>
+                    <span className="shrink-0 font-mono text-[11px] text-slate-400">{p.id}</span>
+                  </div>
+                  <dl className="mt-2 grid grid-cols-[64px_1fr] gap-y-1.5">
+                    <dt className="text-slate-400">증상</dt>
+                    <dd>{p.symptom}</dd>
+                    <dt className="text-slate-400">원인</dt>
+                    <dd>{p.cause}</dd>
+                    <dt className="text-slate-400">고친 방법</dt>
+                    <dd>{p.fix}</dd>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
     </div>
   );
