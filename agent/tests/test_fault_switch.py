@@ -120,6 +120,12 @@ class FaultSwitchTest(unittest.TestCase):
         self.assertTrue(all(v == "off" for v in flags.variants.values()))
         self.assertTrue(all(n == 1 for n in scale.replicas.values()))
 
+    def test_no_token_mode(self):
+        board = fs.Switchboard(FakeFlags(), FakeScale())
+        client = TestClient(fs.create_app(board, token=""))
+        self.assertEqual(client.get("/faults").status_code, 200)
+        self.assertEqual(client.post("/faults/ad-failure/on").status_code, 200)
+
     def test_health_without_token(self):
         client, _, _ = make()
         self.assertEqual(client.get("/healthz").status_code, 200)

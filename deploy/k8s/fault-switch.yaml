@@ -1,4 +1,4 @@
-# 장애 스위치 서버 (네임스페이스 incident-agent, 이슈 #24). 코드는 ConfigMap fault-switch-code, 토큰은 Secret fault-switch-token (deploy-faults.sh 가 만든다).
+# 장애 스위치 서버 (네임스페이스 incident-agent, 이슈 #24). 코드는 ConfigMap fault-switch-code (deploy-faults.sh). 토큰 없이 부른다 (FAULT_TOKEN 을 넣으면 토큰 검사).
 # 권한: otel-demo 의 payment, astronomy-db 복제 수 읽기·바꾸기만. 플래그는 flagd-ui 창구(권한 필요 없음)로 바꾼다.
 apiVersion: v1
 kind: ServiceAccount
@@ -45,7 +45,6 @@ spec:
             - {name: FLAGD_UI_URL, value: "http://flagd.otel-demo.svc:4000"}
             - {name: FAULT_NAMESPACE, value: otel-demo}
             - {name: FAULT_AUTO_OFF_SEC, value: "600"}
-            - {name: FAULT_TOKEN, valueFrom: {secretKeyRef: {name: fault-switch-token, key: token}}}
             - {name: PYTHONUNBUFFERED, value: "1"}
           ports: [{containerPort: 8001}]
           readinessProbe: {httpGet: {path: /healthz, port: 8001}, periodSeconds: 10}

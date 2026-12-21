@@ -15,7 +15,7 @@
 켠 장애는 FAULT_AUTO_OFF_SEC(기본 600초) 뒤 자동으로 끈다.
 
 환경 변수
-  FAULT_TOKEN          필수. 요청의 Authorization: Bearer 값
+  FAULT_TOKEN          선택. 정하면 요청에 Authorization: Bearer 값이 있어야 한다. 비우면 토큰 없이 부른다
   FLAGD_UI_URL         기본 http://flagd.otel-demo.svc:4000
   FAULT_NAMESPACE      기본 otel-demo
   FAULT_AUTO_OFF_SEC   기본 600
@@ -157,13 +157,13 @@ def get(fault_id: str) -> Fault:
 
 
 def create_app(board: Switchboard, token: str, cors_origins: list[str] | None = None) -> FastAPI:
-    if not token:
-        raise ValueError("FAULT_TOKEN 이 비어 있어요")
     app = FastAPI(title="장애 스위치")
     app.add_middleware(CORSMiddleware, allow_origins=cors_origins or ["*"],
                        allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
 
     def check(authorization: str = Header(default="")) -> None:
+        if not token:  # 토큰을 안 정하면 누구나 부를 수 있다
+            return
         if not hmac.compare_digest(authorization.encode(), f"Bearer {token}".encode()):
             raise HTTPException(401, "토큰이 맞지 않아요")
 
