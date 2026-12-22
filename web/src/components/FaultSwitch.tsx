@@ -5,7 +5,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock, TriangleAlert } from "lucide-react";
 import {
   AUTO_OFF_SEC,
   FAULT_EFFECT,
@@ -77,7 +77,7 @@ export function FaultSwitch() {
   }, [load]);
 
   const active = faults?.filter((f) => f.active) ?? [];
-  const target = faults?.find((f) => f.id === selected && !f.active);
+  const target = active.length === 0 ? faults?.find((f) => f.id === selected) : undefined;
   const locked = busy !== null || active.length > 0 || loadError !== "";
 
   const turnOn = async (fault: Fault) => {
@@ -119,8 +119,18 @@ export function FaultSwitch() {
         <h2 id="fault-title" className="text-[13px] font-semibold text-slate-500">
           시나리오 고르기
         </h2>
-        <span className="ml-auto text-xs text-slate-400">한 번에 하나 · {AUTO_OFF_SEC / 60}분 뒤 자동으로 꺼짐</span>
+        <span className="ml-auto text-xs text-slate-400">켠 뒤 {AUTO_OFF_SEC / 60}분이 지나면 자동으로 꺼짐</span>
       </div>
+
+      {active.length === 0 && (
+        <div className="mt-4 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-5 py-4 text-sm">
+          <TriangleAlert size={18} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />
+          <p className="leading-6 text-slate-700">
+            <b className="text-amber-800">장애는 한 번에 하나만 켤 수 있어요.</b> 팀이 함께 쓰는 장비라, 하나가 켜져 있으면 모든
+            팀원의 버튼이 잠겨요.
+          </p>
+        </div>
+      )}
 
       {active.map((f) => (
         <div
@@ -146,6 +156,14 @@ export function FaultSwitch() {
         <Btn variant="outline" className="mt-3" disabled={busy !== null} onClick={() => turnOff(resetFaults)}>
           모두 끄기
         </Btn>
+      )}
+      {active.length > 0 && (
+        <p role="status" className="mt-3 flex items-start gap-2 text-sm leading-6 text-slate-700">
+          <Lock size={16} className="mt-1 shrink-0 text-slate-500" aria-hidden />
+          <span>
+            <b>한 번에 하나만 켤 수 있어서 다른 장애는 잠겼어요.</b> 다른 팀원이 시험 중일 수 있으니, 끄기 전에 확인해 주세요.
+          </span>
+        </p>
       )}
 
       {loadError && (
