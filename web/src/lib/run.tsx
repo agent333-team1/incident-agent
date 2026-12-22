@@ -22,6 +22,8 @@ type RunState = {
   events: AgentEvent[];
   connection: Connection;
   start: (req: StartRequest) => Promise<string>;
+  /** 이미 서버에 있는 조사를 따라간다 (조사 목록에서 고를 때) */
+  follow: (runId: string) => void;
   approve: (round: 1 | 2, decision: "approved" | "rejected", reason?: string) => Promise<void>;
   reset: () => void;
 };
@@ -74,15 +76,22 @@ export function RunProvider({ children }: { children: React.ReactNode }) {
     return close;
   }, [connect]);
 
+  const follow = useCallback(
+    (id: string) => {
+      sessionStorage.setItem(STORAGE_KEY, id);
+      setRunId(id);
+      connect(id);
+    },
+    [connect],
+  );
+
   const start = useCallback(
     async (req: StartRequest) => {
       const { run_id } = await startInvestigation(req);
-      sessionStorage.setItem(STORAGE_KEY, run_id);
-      setRunId(run_id);
-      connect(run_id);
+      follow(run_id);
       return run_id;
     },
-    [connect],
+    [follow],
   );
 
   const approve = useCallback(
@@ -102,8 +111,8 @@ export function RunProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ runId, events, connection, start, approve, reset }),
-    [runId, events, connection, start, approve, reset],
+    () => ({ runId, events, connection, start, follow, approve, reset }),
+    [runId, events, connection, start, follow, approve, reset],
   );
   return <RunContext.Provider value={value}>{children}</RunContext.Provider>;
 }

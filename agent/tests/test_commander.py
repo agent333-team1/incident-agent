@@ -167,6 +167,7 @@ class AskAI(unittest.IsolatedAsyncioTestCase):
         await brain.decide(ALERT, REPORTS, RECORDS, [], 2, client=client)
         request = client.requests[0]
         self.assertEqual(request["response_format"]["json_schema"]["name"], "commander_decision")
+        self.assertNotIn("temperature", request)  # Claude 최근 모델은 400 으로 거절한다 (#25)
         self.assertIn("# 공통 규칙", request["messages"][0]["content"])
         self.assertIn("# 지휘관", request["messages"][0]["content"])
         self.assertIn(fake.PAY.id, request["messages"][1]["content"])

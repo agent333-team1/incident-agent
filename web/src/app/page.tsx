@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
+import { InvestigationList } from "@/components/InvestigationList";
 import { useRun } from "@/lib/run";
 
 type Scenario = {
@@ -25,12 +25,6 @@ const ALERT = {
   rule: "주문 실패율 > 5%",
   value: "18.6%",
 };
-
-const RECENT = [
-  { time: "02:13", name: "주문 API 5xx 급증", sev: "P1", route: "세 담당 모두 조사", status: "조사 중 →" },
-  { time: "01:40", name: "[예시] 배치 작업 지연", sev: "P3", route: "기록 · 메모만", status: "메모 남김" },
-  { time: "어제 23:05", name: "[예시] 디스크 사용량 경고", sev: "P4", route: "기록 · 메모만", status: "메모 남김" },
-];
 
 // 5xx 비율(%) 데모 데이터 — 평소에는 1% 안팎, 장애가 나면 급등
 const BASE = [1.1, 0.9, 1.3, 1.0, 1.2, 0.8, 1.1, 1.4, 1.0, 1.2, 0.9, 1.1, 1.3, 1.0, 1.2, 1.1, 0.9, 1.2, 1.0, 1.1, 1.3, 1.2];
@@ -306,55 +300,7 @@ export default function Home() {
         </section>
       </div>
 
-      <section className="mt-8 rounded-lg border border-slate-200 bg-white p-7">
-        <h2 className="text-[13px] font-semibold text-slate-500">최근 알림</h2>
-        <table className="mt-4 w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-slate-200 text-slate-500">
-              <th className="px-3 py-3 font-medium">시각</th>
-              <th className="px-3 py-3 font-medium">알림</th>
-              <th className="px-3 py-3 font-medium">심각도</th>
-              <th className="px-3 py-3 font-medium">처리 경로</th>
-              <th className="px-3 py-3 font-medium">상태</th>
-            </tr>
-          </thead>
-          <tbody>
-            {RECENT.map((r) => (
-              <tr
-                key={r.time}
-                className="border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50"
-              >
-                <td className="px-3 py-4 tabular-nums">{r.time}</td>
-                <td className="px-3 py-4">{r.name}</td>
-                <td className="px-3 py-4">
-                  <span
-                    className={`inline-block rounded border px-1.5 py-0.5 text-xs font-bold ${
-                      r.sev === "P1"
-                        ? "border-red-600 text-red-600"
-                        : "border-slate-300 font-medium text-slate-500"
-                    }`}
-                  >
-                    {r.sev}
-                  </span>
-                </td>
-                <td className="px-3 py-4">{r.route}</td>
-                <td className="px-3 py-4">
-                  {r.status.includes("→") ? (
-                    <Link
-                      href="/investigate"
-                      className="text-slate-900 underline underline-offset-2"
-                    >
-                      {r.status}
-                    </Link>
-                  ) : (
-                    <span className="text-slate-500">{r.status}</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <InvestigationList />
     </div>
   );
 }

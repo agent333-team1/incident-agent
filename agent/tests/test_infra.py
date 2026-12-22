@@ -73,6 +73,8 @@ class InfraAgentTest(unittest.TestCase):
         report, calls, events = run(client)
 
         self.assertEqual(calls, 2)
+        # Claude 최근 모델은 temperature=0 을 400 으로 거절한다 (#25)
+        self.assertTrue(all("temperature" not in r for r in client.requests))
         self.assertEqual([e.type for e in events],
                          ["agent_started", "tool_call", "tool_result", "tool_call", "tool_result", "agent_done"])
         # tool_call 과 tool_result 는 call_id 로 짝을 이룬다

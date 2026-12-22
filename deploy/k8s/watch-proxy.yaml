@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: incident-watcher, namespace: incident-agent}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: incident-watcher}}
+  template:
+    metadata: {labels: {app: incident-watcher}}
+    spec:
+      containers:
+        - name: watcher
+          image: python:3.12-slim
+          workingDir: /app
+          command: [sh, -c, "pip install -q --no-cache-dir pydantic==2.14.4 && exec python watcher.py"]
+          env:
+            - {name: PROMETHEUS_URL, value: "http://prometheus.otel-demo.svc:9090"}
+            - {name: AGENT_API_URL, value: "https://agent-api.sunghoyaaa.com"}  # router 로 바로 (#28)
+            - {name: PYTHONUNBUFFERED, value: "1"}
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+          volumeMounts: [{name: code, mountPath: /app}]
+      volumes:
+        - name: code
+          configMap:
+            name: incident-agent-code
+            items:
+              - {key: schemas.py, path: schemas.py}
+              - {key: alert_proxy.py, path: alert_proxy.py}
+              - {key: watcher.py, path: watcher.py}
+              - {key: tools__init__.py, path: tools/__init__.py}
+              - {key: tools_common.py, path: tools/common.py}
+              - {key: tools_prometheus.py, path: tools/prometheus.py}

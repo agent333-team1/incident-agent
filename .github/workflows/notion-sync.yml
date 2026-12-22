@@ -1,0 +1,41 @@
+# PR 이 열리고 머지될 때 노션 '할 일 보드' 카드 상태를 바꾼다 (이슈 #15).
+# PR 본문에 노션 카드 링크가 있을 때만 움직인다. 링크가 없거나 NOTION_TOKEN 이 없으면 아무것도 안 하고 성공으로 끝난다.
+# 노션에는 연결 키(봇) 이름으로 남아서, 메모에 PR 번호와 올린 사람을 같이 적는다.
+
+name: notion-sync
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, edited, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notion-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: notion-sync
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    # 포크에서 온 PR 에는 비밀값이 전달되지 않아서 건너뛴다
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: 노션 카드 상태 바꾸기
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BODY_CHANGED: ${{ github.event.changes.body != null }}
+          PR_BODY_BEFORE: ${{ github.event.changes.body.from }}
+        run: python3 scripts/notion_sync.py

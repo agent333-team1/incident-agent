@@ -267,7 +267,7 @@ async def _investigate(
 
     while calls < MAX_TOOL_CALLS:
         response = await client.create(
-            model=model, messages=messages, tools=TOOL_SPECS, parallel_tool_calls=False, temperature=0,
+            model=model, messages=messages, tools=TOOL_SPECS, parallel_tool_calls=False,
         )
         message = response.choices[0].message
         if not message.tool_calls:
@@ -296,7 +296,7 @@ async def _investigate(
         messages.append({"role": "tool", "tool_call_id": call.id, "content": tool_message(output)})
 
     messages.append({"role": "user", "content": "조사를 마쳤다. 보고 형식에 맞춰 보고서를 써라. 기록 ID 는 도구가 돌려준 것만 쓴다."})
-    response = await client.create(model=model, messages=messages, response_format=REPORT_FORMAT, temperature=0)
+    response = await client.create(model=model, messages=messages, response_format=REPORT_FORMAT)
     try:
         draft = json.loads(response.choices[0].message.content or "{}")
     except json.JSONDecodeError:

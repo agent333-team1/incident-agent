@@ -166,7 +166,7 @@ async def _ask(client: ChatClient | None, model: str | None, system: str, user: 
     response = await asyncio.wait_for(client.create(
         model=model or os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        response_format=response_format, temperature=0,
+        response_format=response_format,
     ), TIMEOUT)
     return json.loads(response.choices[0].message.content or "{}")
 
