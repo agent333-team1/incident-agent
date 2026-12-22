@@ -166,7 +166,7 @@ export default function ReportPage() {
                   ))}
                 </dl>
                 <p className="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-600">
-                  다음에 비슷한 장애가 나면 ② 조사에서 자동으로 찾아 쓴다. (저장 기능은 아직 서버에 없음)
+                  저장 기능이 생기면 다음에 비슷한 장애가 났을 때 ② 조사에서 자동으로 찾아 쓸 내용이다.
                 </p>
               </Card>
             </div>
@@ -176,7 +176,7 @@ export default function ReportPage() {
         <div className="space-y-4 lg:sticky lg:top-6">
           <Card title="확정하기">
             <Btn className="w-full py-3" disabled={confirmed || writing} onClick={() => setConfirmed(true)}>
-              {confirmed ? "확정됨 · 처리 완료" : writing ? "초안 작성 중…" : "확정하고 저장"}
+              {confirmed ? "확정됨 · 처리 완료" : writing ? "초안 작성 중…" : "확정하기"}
             </Btn>
             {confirmed && (
               <p className="animate-fade-up mt-3 flex items-center gap-1.5 text-sm font-medium text-emerald-700">
@@ -184,7 +184,7 @@ export default function ReportPage() {
               </p>
             )}
             <p className="mt-3 text-xs leading-5 text-slate-600">
-              저장하면 이 장애는 ‘처리 완료’로 바뀌고, 과거 장애 기록에도 추가된다
+              저장 기능을 준비 중이라, 지금은 확정해도 과거 장애 기록에 추가되지 않는다
             </p>
             <Btn variant="outline" className="mt-4 w-full py-3">
               수정 요청
