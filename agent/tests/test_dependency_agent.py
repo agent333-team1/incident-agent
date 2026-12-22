@@ -439,5 +439,155 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
 
 
+# ---- 그래프 연결 (graph.py 가 부르는 enabled / scope_for / run) ----
+
+
+class GraphConnectionTests(unittest.TestCase):
+    def test_enabled_needs_key_and_respects_switch(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(dep.enabled())
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "x"}, clear=True):
+            self.assertTrue(dep.enabled())
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "x", "DEPENDENCY_AGENT": "fake"}, clear=True):
+            self.assertFalse(dep.enabled())
+
+    def test_scope_for_replaces_example_scope_but_keeps_matching_one(self):
+        self.assertEqual(dep.scope_for(ALERT, SCOPE), SCOPE)  # 알림 시각을 담으면 그대로
+        old = s.Scope(start=T0 - timedelta(days=5), end=T0 - timedelta(days=5, minutes=-30), targets=["x"])
+        fixed = dep.scope_for(ALERT, old)  # router 가 5일 전 예시 시각을 준 경우 (#35)
+        self.assertEqual(fixed.start, ALERT.fired_at - timedelta(minutes=15))
+        self.assertEqual(fixed.end, ALERT.fired_at + timedelta(minutes=1))
+        self.assertEqual(fixed.targets, ["checkout"])
+
+    def test_run_defaults_use_openai_llm_and_otel_demo_namespace(self):
+        import asyncio
+        import os
+        from unittest import mock
+        from agents import llm_openai
+        seen = {}
+
+        async def fake_investigate(alert, scope, llm, box, **kw):
+            seen.update(scope=scope, llm=llm, box=box, **kw)
+            return "결과"
+
+        old = s.Scope(start=T0 - timedelta(days=5), end=T0 - timedelta(days=5, minutes=-30), targets=["x"])
+        with mock.patch.object(dep, "investigate", fake_investigate), \
+             mock.patch.object(llm_openai, "make_llm", return_value="진짜-llm"), \
+             mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(asyncio.run(dep.run(ALERT, old, lambda e: None)), "결과")
+        self.assertEqual(seen["llm"], "진짜-llm")
+        self.assertEqual(seen["box"].defaults, {"namespace": "otel-demo"})
+        self.assertEqual(seen["scope"].start, ALERT.fired_at - timedelta(minutes=15))  # 조사 범위를 고친 뒤 넘긴다
+        self.assertEqual((seen["round"], seen["question"], tuple(seen["prior_records"])), (0, None, ()))
+
+    def test_run_writes_events_and_passes_retry_inputs(self):
+        import asyncio
+        prior = s.Record(id="metric-payment-old", source="prometheus", at=T0, summary="앞 라운드 기록")
+        written = []
+        llm = ScriptedLLM(lambda m: FinalReport("payment 실패 확인", suspects=[suspect("payment 실패", "medium", prior.id)]))
+        result = asyncio.run(dep.run(ALERT, SCOPE, written.append, llm=llm, toolbox=toolbox(),
+                                     round=1, question="payment 실패가 언제 시작됐나요?", prior_records=[prior]))
+        self.assertEqual(written, result.events)  # 화면으로 보낸 이벤트 = 조사 이벤트
+        self.assertEqual(written[0].round, 1)
+        self.assertIn("payment 실패가 언제 시작됐나요?", llm.seen[0][0][1]["content"])
+        self.assertEqual(result.report.suspects[0].evidence_ids, [prior.id])  # 앞 라운드 기록은 근거로 쓸 수 있다
+
+
+class GraphTests(unittest.TestCase):
+    """LangGraph 안에서 의존성 담당만 진짜 AI(정해진 응답)로 돌려도 조사가 끝까지 가는지"""
+
+    def setUp(self):
+        from unittest import mock
+        import graph
+        from agents import commander, infra, service
+        self.graph = graph
+        self.patches = [mock.patch.object(m, "enabled", return_value=False) for m in (commander, infra, service)]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self):
+        for patch in self.patches:
+            patch.stop()
+
+    def run_graph(self, *steps):
+        import asyncio
+        from unittest import mock
+        import fake
+        real_run = dep.run
+
+        async def scripted(alert, scope, write, **kw):
+            return await real_run(alert, scope, write, llm=ScriptedLLM(*steps), toolbox=toolbox(), **kw)
+
+        async def approve(round):
+            return s.ApprovalRequest(round=round, decision="approved")
+
+        async def go():
+            return [e async for e in self.graph.run(s.StartRequest(), approve)]
+
+        with mock.patch.object(dep, "enabled", return_value=True), mock.patch.object(dep, "run", scripted), \
+             mock.patch.object(fake, "DELAY", 0), mock.patch.object(fake, "MINUTE", 0):
+            return asyncio.run(go())
+
+    def test_full_run_uses_real_dependency_report_and_records(self):
+        seen = []
+
+        def look(query):
+            def step(messages):
+                if any(m["role"] == "tool" for m in messages):
+                    seen.extend(last_ids(messages))
+                return req(query=query)
+            return step
+
+        def done(messages):
+            ids = seen + last_ids(messages)  # high 는 근거가 2개 이상이어야 한다
+            return FinalReport("payment 지표 이상", suspects=[suspect("payment 실패", "high", *ids)])
+
+        # 규칙 지휘관은 high 의심이 있으면 원인으로 정한다
+        events = self.run_graph(look("sample_metric"), look("sample_metric offset 1m"), done)
+        reports = [e.report for e in events if isinstance(e, s.AgentDone) and e.report.agent == "dependency"]
+        self.assertEqual([r.conclusion for r in reports], ["payment 지표 이상"])
+        ids = [r.id for e in events if isinstance(e, s.ToolResult) and e.agent == "dependency" for r in e.records]
+        self.assertTrue(ids)
+        self.assertEqual(reports[0].suspects[0].evidence_ids, ids)
+        self.assertEqual(events[-1].outcome, "recovered")
+
+    def test_llm_failure_does_not_stop_investigation(self):
+        # LLM 이 계속 실패해도 그래프가 멈추지 않고, 재조사(최대 2번)를 거쳐 원인 불확실로 끝난다
+        events = self.run_graph(RuntimeError("rate limit"), RuntimeError("rate limit"), RuntimeError("rate limit"))
+        reports = [e.report for e in events if isinstance(e, s.AgentDone) and e.report.agent == "dependency"]
+        self.assertEqual(len(reports), 3)
+        self.assertTrue(all("조사를 마치지 못했다" in r.conclusion for r in reports))
+        self.assertEqual(events[-1].outcome, "uncertain")
+
+    def test_retry_asks_real_dependency_with_question_and_prior_records(self):
+        import asyncio
+        from unittest import mock
+        prior = s.Record(id="metric-payment-old", source="prometheus", at=T0, summary="앞 라운드 기록")
+        written, calls = [], []
+
+        async def fake_run(alert, scope, write, **kw):
+            calls.append(kw)
+            report = s.AgentReport(agent="dependency", conclusion="payment 실패는 22:16부터", suspects=[], ruled_out=[],
+                                   unknowns=[])
+            return dep.Investigation(events=[s.AgentDone(at=T0, report=report)], report=report, violations=[],
+                                     records={}, tool_calls=1)
+
+        earlier = s.AgentReport(agent="dependency", conclusion="모름", suspects=[], ruled_out=[], unknowns=["시작 시각"])
+        state = {"alert": ALERT.model_dump(mode="json"), "scope": SCOPE.model_dump(mode="json"),
+                 "reports": [earlier.model_dump(mode="json")], "retries": [], "records": [prior.model_dump(mode="json")],
+                 "next_retry": {"agent": "dependency", "question": "  "}, "started": 0.0}
+        with mock.patch.object(dep, "enabled", return_value=True), mock.patch.object(dep, "run", fake_run), \
+             mock.patch.object(self.graph, "get_stream_writer", return_value=written.append):
+            out = asyncio.run(self.graph.retry(state))
+        self.assertEqual(calls[0]["round"], 1)
+        self.assertEqual(calls[0]["question"], "확인하지 못한 것을 다시 봐 주세요: 시작 시각")  # 빈 질문이면 대신 쓴다
+        self.assertEqual([r.id for r in calls[0]["prior_records"]], [prior.id])
+        self.assertIsInstance(written[0], s.RetryRequested)
+        self.assertEqual(out["retries"][0]["answer"], "payment 실패는 22:16부터")
+        self.assertEqual(out["tool_calls"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,9 +21,10 @@
 
 import asyncio
 import json
+import os
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -299,3 +300,50 @@ async def investigate(
         report = fallback_report(failure or "조사를 마치지 못했다")
     await put(s.AgentDone(at=clock(), report=report))
     return Investigation(events, report, violations, known, calls)
+
+
+# ---- 그래프 연결 (graph.py 가 부른다) ----
+
+LOOKBACK = timedelta(minutes=15)
+
+
+def enabled() -> bool:
+    """진짜 AI 를 쓸지. 키가 없거나 DEPENDENCY_AGENT=fake 이면 graph.py 가 가짜 조사를 쓴다."""
+    return bool(os.getenv("OPENAI_API_KEY")) and os.getenv("DEPENDENCY_AGENT", "real") != "fake"
+
+
+def scope_for(alert: s.Alert, scope: s.Scope) -> s.Scope:
+    """router 가 준 조사 범위가 알림 시각을 담지 못하면(지금 router 는 가짜라 예시 시각을 준다)
+    알림 시각 기준 15분 전 ~ 1분 뒤로 바꾼다. 맞는 범위면 그대로 쓴다 (서비스 담당과 같은 규칙)."""
+    fired = alert.fired_at
+    if scope.start <= fired <= scope.end + timedelta(minutes=5):
+        return scope
+    return s.Scope(start=fired - LOOKBACK, end=fired + timedelta(minutes=1), targets=[alert.service])
+
+
+async def run(
+    alert: s.Alert,
+    scope: s.Scope,
+    write: Callable[[s.Event], None],
+    *,
+    llm: LLM | None = None,
+    toolbox: Toolbox | None = None,
+    round: int = 0,
+    question: str | None = None,
+    prior_records: Sequence[s.Record] = (),
+) -> Investigation:
+    """graph.py 에서 부른다. 화면 이벤트는 write 로 보내고 조사 결과(보고, 도구 호출 수, 이벤트)를 돌려준다.
+
+    LLM 은 agents/llm_openai.py (OpenAI 호환 창구), 도구는 Toolbox (쿠버네티스 namespace 는 K8S_NAMESPACE, 기본 otel-demo).
+    재조사(round 1~2)는 지휘관의 질문과 앞 라운드까지의 기록(prior_records)을 받는다.
+    """
+    from agents import llm_openai  # llm_openai 가 이 파일의 모양을 가져다 쓰므로 순환 import 를 피해 여기서 부른다
+
+    async def emit(event: s.Event) -> None:
+        write(event)
+
+    return await investigate(
+        alert, scope_for(alert, scope), llm or llm_openai.make_llm(),
+        toolbox or Toolbox(defaults={"namespace": os.getenv("K8S_NAMESPACE", "otel-demo")}),
+        round=round, question=question, prior_records=prior_records, emit=emit,
+    )
