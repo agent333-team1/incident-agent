@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { AgentRecord } from "@/lib/agent";
+import { ExampleBadge } from "./ui";
 
 /** 근거 기록 하나. 기록 ID 와 원본 JSON 을 보여 준다 */
 export function EvidenceItem({
@@ -10,12 +11,14 @@ export function EvidenceItem({
   label,
   tag,
   defaultOpen = false,
+  example = false,
 }: {
   id: string;
   record?: AgentRecord;
   label?: React.ReactNode;
   tag?: string;
   defaultOpen?: boolean;
+  example?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [copied, setCopied] = useState(false);
@@ -26,6 +29,7 @@ export function EvidenceItem({
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-sm">
             {label ?? record?.summary ?? id}
+            {example && <ExampleBadge />}
             {tag && (
               <span className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs text-slate-600">
                 {tag}

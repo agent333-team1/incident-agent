@@ -82,7 +82,8 @@ export type Alert = { source: string; service: string; rule: string; value: stri
 
 export type PastIncident = { id: string; title: string; symptom: string; cause: string; fix: string };
 
-type Base = { seq: number; run_id: string; at: string };
+/** example 이 true 면 실제 조사 결과가 아니라 서버에 미리 써 둔 예시다 (agent/fake.py) */
+type Base = { seq: number; run_id: string; at: string; example?: boolean };
 
 export type AgentEvent = Base &
   (
@@ -221,4 +222,32 @@ export function collectRecords(events: AgentEvent[]) {
     }
   }
   return map;
+}
+
+/** 예시(example) 이벤트에 실려 온 기록의 id. 근거 옆에 "예시" 를 붙일 때 쓴다 */
+export function exampleRecordIds(events: AgentEvent[]) {
+  return new Set(
+    events.flatMap((e) => (e.example && (e.type === "tool_result" || e.type === "extra_check_done") ? e.records.map((r) => r.id) : [])),
+  );
+}
+
+/** 답이 예시인 재조사 회차 (1, 2) */
+export function exampleRounds(events: AgentEvent[]) {
+  return new Set(events.flatMap((e) => (e.example && e.type === "agent_started" && e.round > 0 ? [e.round] : [])));
+}
+
+/** 이 조사에서 예시로 채워진 것들의 이름. 하나도 없으면 빈 배열 */
+export function exampleParts(events: AgentEvent[]) {
+  const parts = new Set<string>();
+  for (const e of events) {
+    if (!e.example) continue;
+    if (e.type === "alert_received") parts.add("알림");
+    else if (e.type === "router_decision") parts.add("Router 판단").add("비슷한 과거 장애");
+    else if (e.type === "agent_started") parts.add(e.round > 0 ? `재조사 ${e.round}회 답` : AGENT_LABEL[e.agent]);
+    else if (e.type === "extra_check_started") parts.add("추가 확인");
+    else if (e.type === "analysis_done" || e.type === "cause_uncertain") parts.add("지휘관 결론");
+    else if (e.type === "approval_requested") parts.add("복구안");
+    else if (e.type === "recovery_checked") parts.add("복구 실행과 지표");
+  }
+  return [...parts];
 }

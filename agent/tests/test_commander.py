@@ -202,6 +202,14 @@ class Graph(unittest.IsolatedAsyncioTestCase):
                 events.append(event)
         return events
 
+    async def test_example_marks_only_prepared_values(self):
+        events = await self.run_graph(FakeClient(diagnose(), PLAN), ["approved"])
+        marked = {e.type: e.example for e in events}
+        for name in ("router_decision", "tool_result", "agent_done", "extra_check_done", "recovery_checked"):
+            self.assertTrue(marked[name], name)
+        for name in ("analysis_done", "approval_requested", "approval_decided", "report_ready"):  # 지휘관 AI 와 사람의 것
+            self.assertFalse(marked[name], name)
+
     async def test_diagnose_plan_recover(self):
         client = FakeClient(diagnose(), PLAN)
         events = await self.run_graph(client, ["approved"])

@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
-import { Btn, Card, LinkBtn, PageHead } from "@/components/ui";
+import { Btn, Card, ExampleBadge, LinkBtn, PageHead } from "@/components/ui";
 import { EvidenceItem } from "@/components/Evidence";
 import { NoRun, Waiting } from "@/components/RunState";
-import { CONFIDENCE_LABEL, FOUND_BY_LABEL, collectRecords, hm } from "@/lib/agent";
+import { CONFIDENCE_LABEL, FOUND_BY_LABEL, collectRecords, exampleRecordIds, exampleRounds, hm } from "@/lib/agent";
 import { useRun } from "@/lib/run";
 
 const ROLE = {
@@ -49,6 +49,8 @@ export default function AnalysisPage() {
   }
 
   const records = collectRecords(events);
+  const examples = exampleRecordIds(events);
+  const fakeRounds = exampleRounds(events);
   const chainAt = tl + 1;
   const verdictAt = tl + 1 + checks + 1;
   const allPassed = d.checks.every((c) => c.passed);
@@ -135,7 +137,7 @@ export default function AnalysisPage() {
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         <section className="rounded-lg border border-slate-900 bg-white p-6">
-          <h2 className="text-xs font-bold">판단한 원인</h2>
+          <h2 className="text-xs font-bold">판단한 원인 {analysis.example && <ExampleBadge className="ml-1" />}</h2>
           <p className="mt-5 text-xl font-bold leading-8">{d.cause}</p>
           <p className="mt-2 text-sm text-slate-500">
             원인 프로그램 <b className="font-mono text-slate-900">{d.target}</b> · 근거 {d.evidence_ids.length}개
@@ -143,7 +145,7 @@ export default function AnalysisPage() {
           <div className="mt-5 space-y-3">
             {d.evidence_ids.map((id, i) => {
               const r = records.get(id);
-              return <EvidenceItem key={id} id={id} record={r} tag={r?.source} defaultOpen={i === 0} />;
+              return <EvidenceItem key={id} id={id} record={r} tag={r?.source} defaultOpen={i === 0} example={examples.has(id)} />;
             })}
           </div>
         </section>
@@ -164,7 +166,7 @@ export default function AnalysisPage() {
                   <p className="mt-2 text-sm leading-6 text-slate-700">{x.reason}</p>
                   <div className="mt-3 space-y-2">
                     {x.evidence_ids.map((id) => (
-                      <EvidenceItem key={id} id={id} record={records.get(id)} />
+                      <EvidenceItem key={id} id={id} record={records.get(id)} example={examples.has(id)} />
                     ))}
                   </div>
                 </div>
@@ -217,7 +219,7 @@ export default function AnalysisPage() {
               <ul className="mt-3 space-y-1 text-slate-600">
                 {analysis.retries.map((r) => (
                   <li key={r.round}>
-                    재조사 {r.round}회 · {FOUND_BY_LABEL[r.agent]}: “{r.question}” → {r.answer}
+                    재조사 {r.round}회 · {FOUND_BY_LABEL[r.agent]}: “{r.question}” → {r.answer} {fakeRounds.has(r.round) && <ExampleBadge />}
                   </li>
                 ))}
               </ul>
