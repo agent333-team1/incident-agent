@@ -199,7 +199,7 @@ async def retry(state: State) -> dict:
     if ask:  # 다른 담당의 답은 아직 가짜 담당이 준다. 질문만 지휘관 AI 의 것으로 바꾼다
         first = events[0]
         assert isinstance(first, s.RetryRequested)
-        events[0] = first.model_copy(update={"question": ask["question"]})
+        events[0] = first.model_copy(update={"question": ask["question"], "example": False})
         record = record.model_copy(update={"question": ask["question"]})
     await emit(events, state["started"])
     done = events[-1]

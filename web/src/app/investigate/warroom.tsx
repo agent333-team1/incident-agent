@@ -10,6 +10,7 @@ import {
   type Confidence,
   hms,
 } from "@/lib/agent";
+import { ExampleBadge } from "@/components/ui";
 import { useTypewriter } from "./typewriter";
 
 type Speaker = "router" | AgentName | "commander" | "extra";
@@ -23,30 +24,30 @@ const AVATAR: Record<Speaker, { c: string; l: string; name: string }> = {
   extra: { c: "bg-amber-500", l: "+", name: "추가 확인" },
 };
 
-type Line = { key: string; at: string; from: Speaker; text: string };
+type Line = { key: string; at: string; from: Speaker; text: string; example?: boolean };
 
 /** 이벤트를 대화 한 줄로 바꾼다. 대화로 보여 줄 것이 없는 이벤트는 null */
 function toLine(e: AgentEvent): Line | null {
   const key = String(e.seq);
   switch (e.type) {
     case "router_decision":
-      return { key, at: e.at, from: "router", text: `${e.severity}로 분류했어요. ${e.thought}` };
+      return { key, at: e.at, example: e.example, from: "router", text: `${e.severity}로 분류했어요. ${e.thought}` };
     case "tool_call":
-      return { key, at: e.at, from: e.agent, text: e.thought };
+      return { key, at: e.at, example: e.example, from: e.agent, text: e.thought };
     case "tool_result":
-      return { key, at: e.at, from: e.agent, text: e.summary };
+      return { key, at: e.at, example: e.example, from: e.agent, text: e.summary };
     case "agent_done":
-      return { key, at: e.at, from: e.report.agent, text: `정리: ${e.report.conclusion}` };
+      return { key, at: e.at, example: e.example, from: e.report.agent, text: `정리: ${e.report.conclusion}` };
     case "extra_check_started":
-      return { key, at: e.at, from: "extra", text: `${e.title} 여부를 확인할게요.` };
+      return { key, at: e.at, example: e.example, from: "extra", text: `${e.title} 여부를 확인할게요.` };
     case "extra_check_done":
-      return { key, at: e.at, from: "extra", text: e.summary };
+      return { key, at: e.at, example: e.example, from: "extra", text: e.summary };
     case "retry_requested":
-      return { key, at: e.at, from: "commander", text: `${AGENT_LABEL[e.agent]}, 한 번 더 봐 주세요: ${e.question}` };
+      return { key, at: e.at, example: e.example, from: "commander", text: `${AGENT_LABEL[e.agent]}, 한 번 더 봐 주세요: ${e.question}` };
     case "analysis_done":
-      return { key, at: e.at, from: "commander", text: `근거가 모였어요. 원인은 "${e.diagnosis.cause}"로 정리할게요.` };
+      return { key, at: e.at, example: e.example, from: "commander", text: `근거가 모였어요. 원인은 "${e.diagnosis.cause}"로 정리할게요.` };
     case "cause_uncertain":
-      return { key, at: e.at, from: "commander", text: "재조사를 해도 근거가 부족해요. 원인을 지어내지 않고 사람에게 넘길게요." };
+      return { key, at: e.at, example: e.example, from: "commander", text: "재조사를 해도 근거가 부족해요. 원인을 지어내지 않고 사람에게 넘길게요." };
     default:
       return null;
   }
@@ -66,7 +67,7 @@ function Message({ m }: { m: Line }) {
       <div className="min-w-0">
         <p className="text-[11px] text-slate-400">
           <b className="font-semibold text-slate-600">{a.name}</b>{" "}
-          <span className="tabular-nums">{hms(m.at)}</span>
+          <span className="tabular-nums">{hms(m.at)}</span> {m.example && <ExampleBadge />}
         </p>
         <p className="mt-0.5 rounded-lg bg-slate-50 px-3 py-2 text-[13px] leading-5 text-slate-800">
           {m.text.slice(0, n)}
@@ -79,15 +80,17 @@ function Message({ m }: { m: Line }) {
 
 const WIDTH: Record<Confidence, number> = { high: 90, medium: 60, low: 30 };
 
-export type Hypothesis = { cause: string; by: AgentName; confidence?: Confidence; reason?: string };
+export type Hypothesis = { cause: string; by: AgentName; confidence?: Confidence; reason?: string; example?: boolean };
+
+type Reported = AgentReport & { example?: boolean };
 
 /** 담당마다 가장 최근 보고에서 의심 원인과 배제한 원인을 모은다 */
-function hypotheses(reports: AgentReport[]): Hypothesis[] {
+function hypotheses(reports: Reported[]): Hypothesis[] {
   const latest = new Map(reports.map((r) => [r.agent, r]));
   const list: Hypothesis[] = [];
   for (const r of latest.values()) {
-    for (const s of r.suspects) list.push({ cause: s.cause, by: r.agent, confidence: s.confidence });
-    for (const x of r.ruled_out) list.push({ cause: x.cause, by: r.agent, reason: x.reason });
+    for (const s of r.suspects) list.push({ cause: s.cause, by: r.agent, confidence: s.confidence, example: r.example });
+    for (const x of r.ruled_out) list.push({ cause: x.cause, by: r.agent, reason: x.reason, example: r.example });
   }
   const order = (h: Hypothesis) => (h.confidence ? -WIDTH[h.confidence] : 0);
   return list.sort((a, b) => order(a) - order(b));
@@ -95,7 +98,7 @@ function hypotheses(reports: AgentReport[]): Hypothesis[] {
 
 /** 원인 후보: 담당 보고가 올 때마다 순위가 바뀐다 */
 export function CauseList({ events }: { events: AgentEvent[] }) {
-  const reports = events.flatMap((e) => (e.type === "agent_done" ? [e.report] : []));
+  const reports = events.flatMap((e) => (e.type === "agent_done" ? [{ ...e.report, example: e.example }] : []));
   const rows = hypotheses(reports);
   if (rows.length === 0) return <p className="py-6 text-center text-sm text-slate-400">담당 보고를 기다리는 중…</p>;
   return (
@@ -115,7 +118,7 @@ export function CauseList({ events }: { events: AgentEvent[] }) {
             </div>
             {out ? (
               <p className="mt-0.5 text-xs text-slate-400">
-                {AGENT_LABEL[r.by]} · {r.reason}
+                {AGENT_LABEL[r.by]} · {r.reason} {r.example && <ExampleBadge />}
               </p>
             ) : (
               <>
@@ -125,7 +128,7 @@ export function CauseList({ events }: { events: AgentEvent[] }) {
                     style={{ width: `${WIDTH[r.confidence!]}%` }}
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-slate-400">{AGENT_LABEL[r.by]} 보고</p>
+                <p className="mt-1 text-[11px] text-slate-400">{AGENT_LABEL[r.by]} 보고 {r.example && <ExampleBadge />}</p>
               </>
             )}
           </li>
@@ -137,7 +140,7 @@ export function CauseList({ events }: { events: AgentEvent[] }) {
 
 /** 가장 확신이 높은 원인 후보 하나 (요약 칸에 쓴다) */
 export function topCause(events: AgentEvent[]): Hypothesis | undefined {
-  const reports = events.flatMap((e) => (e.type === "agent_done" ? [e.report] : []));
+  const reports = events.flatMap((e) => (e.type === "agent_done" ? [{ ...e.report, example: e.example }] : []));
   return hypotheses(reports).find((h) => h.confidence);
 }
 

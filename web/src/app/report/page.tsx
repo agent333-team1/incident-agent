@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { useTypewriter } from "../investigate/typewriter";
-import { Btn, Card, PageHead } from "@/components/ui";
+import { Btn, Card, ExampleBadge, PageHead } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
 import { FOUND_BY_LABEL, collectRecords, hm } from "@/lib/agent";
 import { useRun } from "@/lib/run";
@@ -27,7 +27,8 @@ function Sec({ title, at, s, children }: { title: string; at: number; s: number;
 
 export default function ReportPage() {
   const { runId, events, last } = useRun();
-  const report = last("report_ready")?.report;
+  const ready = last("report_ready");
+  const report = ready?.report;
   const finished = last("finished");
   const [prevention, setPrevention] = useState("");
   const [showJson, setShowJson] = useState(false);
@@ -137,7 +138,9 @@ export default function ReportPage() {
             </Sec>
             <Sec title="조치" at={5} s={s}>
               <p>{report.action}</p>
-              <p className="text-slate-600">결과: {report.result}</p>
+              <p className="text-slate-600">
+                결과: {report.result} {(ready?.example || last("recovery_checked")?.example) && <ExampleBadge />}
+              </p>
               {approvedBy && (
                 <p className="text-slate-600">
                   승인 기록: {approvedBy.round}차 {approvedBy.decision === "approved" ? "승인" : "반려"} · {hm(approvedBy.at)}
