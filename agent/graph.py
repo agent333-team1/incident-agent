@@ -30,7 +30,7 @@ from langgraph.types import Command, Send, interrupt
 import fake
 import schemas as s
 from agents import commander as brain
-from agents import infra, service
+from agents import dependency, infra, service
 
 MAX_RETRIES = 2  # 재조사 최대 횟수 (화면과 같은 규칙)
 MAX_ROUNDS = 2  # 복구안을 내는 최대 횟수. 두 번 반려되면 사람에게 넘긴다
@@ -113,6 +113,8 @@ async def agent(inp: AgentInput) -> dict:
     if inp["name"] == "service" and service.enabled():
         report, calls = await service.run(s.Alert(**inp["alert"]), s.Scope(**inp["scope"]), get_stream_writer())
         return {"reports": [report.model_dump(mode="json")], "tool_calls": calls}
+    if inp["name"] == "dependency" and dependency.enabled():
+        return await run_dependency(inp["alert"], inp["scope"])
     events = fake.agent(inp["name"], inp["found"])
     await emit(events, inp["started"])
     done = events[-1]
@@ -131,6 +133,13 @@ async def run_infra(alert: dict, scope: dict, **again) -> dict:
 
     report, calls = await infra.run(s.Alert(**alert), s.Scope(**scope), send, **again)
     return {"reports": [report.model_dump(mode="json")], "tool_calls": calls, "records": records_in(events)}
+
+
+async def run_dependency(alert: dict, scope: dict, **again) -> dict:
+    """진짜 의존성 담당을 돌린다. 지휘관이 근거의 시각과 내용을 볼 수 있게 이번 라운드에 조회한 기록도 함께 넘긴다."""
+    result = await dependency.run(s.Alert(**alert), s.Scope(**scope), get_stream_writer(), **again)
+    return {"reports": [result.report.model_dump(mode="json")], "tool_calls": result.tool_calls,
+            "records": records_in(result.events)}
 
 
 async def extra_check(state: State) -> dict:
@@ -187,12 +196,13 @@ async def retry(state: State) -> dict:
     ask = state.get("next_retry")
     name = ask["agent"] if ask else next(r.agent for r in reversed(latest(reports)) if r.unknowns)
     round = len(state["retries"]) + 1
-    if name == "infra" and infra.enabled():
+    real = {"infra": (infra, run_infra), "dependency": (dependency, run_dependency)}.get(name)
+    if real and real[0].enabled():
         left = next((r.unknowns for r in latest(reports) if r.agent == name), [])
-        question = ask["question"] if ask else f"확인하지 못한 것을 다시 봐 주세요: {'; '.join(left)}"
+        question = ((ask or {}).get("question") or "").strip() or f"확인하지 못한 것을 다시 봐 주세요: {'; '.join(left)}"
         get_stream_writer()(s.RetryRequested(at=now(), round=round, agent=name, question=question))
-        out = await run_infra(state["alert"], state["scope"], round=round, question=question,
-                              prior_records=[s.Record(**r) for r in state["records"]])
+        out = await real[1](state["alert"], state["scope"], round=round, question=question,
+                            prior_records=[s.Record(**r) for r in state["records"]])
         record = s.Retry(round=round, agent=name, question=question, answer=out["reports"][0]["conclusion"])
         return {**out, "retries": [record.model_dump(mode="json")]}
     events, record = fake.retry(round, name)
