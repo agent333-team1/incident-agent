@@ -88,6 +88,8 @@ export function FaultSwitch() {
       const { run_id } = await turnOnFault(fault.id);
       setSelected(null);
       if (run_id) {
+        // 화면을 옮겨도 이 컴포넌트의 상태는 남는다 (cacheComponents). 풀지 않으면 돌아왔을 때 버튼이 계속 잠겨 있다
+        setBusy(null);
         follow(run_id);
         router.push("/investigate");
         return;
