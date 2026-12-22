@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>조사 기록 보관소</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--panel:light-dark(#e3e8ec,#23292e);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#4a535b,#a7b0b8);--line:light-dark(#c3cbd2,#38414a);--red:#e8251a;--amber:light-dark(#b35f00,#f0a040);--ok:light-dark(#0f7a3a,#5fd38d);--card:light-dark(#ffffff,#1c2126)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Apple SD Gothic Neo","Malgun Gothic",Inter,system-ui,sans-serif}
+h1,h2,h3{line-height:1.15;margin:0}h1{font-size:clamp(26px,4vw,38px)}h2{font-size:22px;margin-bottom:12px}h3{font-size:15px;margin:14px 0 6px;color:var(--mute)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--panel);padding:28px 0 22px}header p{margin:8px 0 0;color:var(--mute);max-width:75ch}
+a{color:inherit}a.back{display:inline-block;margin-bottom:10px;color:var(--mute)}
+section{padding:24px 0;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:start;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--mute);font-weight:600}
+tbody tr.row{cursor:pointer}tbody tr.row:hover{background:var(--panel)}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:4px;background:var(--panel)}
+.pass{color:var(--ok)}.fail{color:var(--red)}.unverifiable,.na,.n\/a{color:var(--mute)}
+.verdict{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px}@media(max-width:900px){.verdict{grid-template-columns:1fr}}
+.final{border:2px solid var(--ink);border-radius:10px;padding:20px;background:var(--card)}
+.final .cause{font-size:20px;font-weight:700;margin:6px 0 10px}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 12px;font-size:15px}.kv dt{color:var(--mute)}.kv dd{margin:0}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.chain span{background:var(--panel);padding:2px 9px;border-radius:5px;font-size:14px}
+.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}
+.agent{background:var(--panel);border-radius:10px;padding:16px}
+.agent h3{color:var(--ink);font-size:17px;margin:0 0 4px}
+.step{background:var(--card);border-radius:8px;padding:10px 12px;margin:10px 0}
+.step .th{font-size:15px}.step code{font-size:12.5px;overflow-wrap:anywhere;color:var(--mute)}
+.step .res{margin-top:6px;font-size:14px;border-top:1px dashed var(--line);padding-top:6px}
+.rec{font-size:13px;color:var(--mute)}.rec b{color:var(--ink);font-weight:600}
+ul{margin:4px 0;padding-inline-start:18px}
+.role{font-size:13px;font-weight:600}.role.cause{color:var(--red)}.role.symptom{color:var(--amber)}.role.unrelated{color:var(--mute)}.role.action{color:var(--ok)}
+.ev{cursor:help;text-decoration:underline dotted}
+pre{background:var(--panel);padding:12px;border-radius:8px;font-size:12px;max-height:420px;overflow:auto}
+.empty{color:var(--mute);padding:30px 0}
+.note{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header><div class="wrap" id="head"><h1>조사 기록 보관소</h1><p>에이전트 서버가 한 장애 조사를 30초마다 모아 저장합니다. 서버를 다시 띄워도 여기 기록은 남습니다.</p></div></header>
+<main class="wrap" id="main"><p class="empty">불러오는 중…</p></main>
+<script>
+const API = location.pathname.replace(/\/$/, '') + '/api/runs';
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const kst = at => at ? new Date(at).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '';
+const AGENT = {service: '서비스 담당', dependency: '의존성 담당', infra: '인프라 담당', extra: '추가 확인'};
+const OUTCOME = {recovered: '복구됨', manual: '사람에게 넘김', uncertain: '원인 불확실', failed: '실패'};
+const STATUS = {running: '조사 중', waiting_approval: '승인 대기', finished: '끝남'};
+const GRADE = {root_cause: '근본 원인', trap: '함정 회피', evidence: '근거 검증', approval_order: '승인 순서', uncertain: '원인 불확실', approval_time: '승인 요청 시간', real_recovery: '실제 조치'};
+
+function gradeCell(g) {
+  if (!g) return '<span class="note">정답지 없음</span>';
+  const rc = g.root_cause;
+  return rc ? `<span class="pill ${esc(rc.verdict)}">${rc.verdict === 'pass' ? '정답' : rc.verdict === 'fail' ? '오답' : '판정 불가'}</span>` : '';
+}
+
+async function list() {
+  $('#head').innerHTML = '<h1>조사 기록 보관소</h1><p>에이전트 서버가 한 장애 조사를 30초마다 모아 저장합니다. 서버를 다시 띄워도 여기 기록은 남습니다. 줄을 누르면 원인, 조사 과정, 최종 판단이 열립니다.</p>';
+  const runs = await (await fetch(API)).json();
+  if (!runs.length) { $('#main').innerHTML = '<p class="empty">아직 저장된 조사가 없습니다. 장애를 켜면 30초 안에 나타납니다.</p>'; return; }
+  $('#main').innerHTML = `<section><table><thead><tr><th>시작 (한국 시각)</th><th>조사</th><th>켠 장애</th><th>알람</th><th>AI가 고른 원인</th><th>채점</th><th>상태</th></tr></thead><tbody>${
+    runs.map(r => `<tr class="row" data-k="${esc(r.key)}"><td>${kst(r.started_at)}</td><td>${esc(r.run_id)}</td><td>${esc(r.fault || '모름')}</td><td>${esc(r.alert_service)}</td><td>${r.target ? `<b>${esc(r.target)}</b> ` : ''}<span class="note">${esc(r.cause || '')}</span></td><td>${gradeCell(r.grade)}</td><td>${esc(OUTCOME[r.outcome] || STATUS[r.status] || r.status)}</td></tr>`).join('')
+  }</tbody></table></section>`;
+  document.querySelectorAll('tr.row').forEach(tr => tr.onclick = () => { location.hash = encodeURIComponent(tr.dataset.k); });
+}
+
+function ids(list, recs) {
+  return (list || []).map(i => `<span class="ev" title="${esc(recs[i]?.summary || '조회 기록에 없는 id')}">${esc(i)}</span>`).join(', ');
+}
+
+async function detail(key) {
+  const res = await fetch(API + '/' + key);
+  if (!res.ok) { $('#main').innerHTML = '<p class="empty">없는 조사입니다. <a href="#">목록으로</a></p>'; return; }
+  const r = await res.json(), E = r.events;
+  const of = t => E.filter(e => e.type === t), one = t => of(t).at(-1);
+  const recs = {};
+  E.filter(e => e.type === 'tool_result' || e.type === 'extra_check_done').forEach(e => (e.records || []).forEach(x => recs[x.id] = x));
+  const alert = one('alert_received')?.alert, route = one('router_decision'), an = one('analysis_done'), d = an?.diagnosis;
+  const unc = one('cause_uncertain'), rep = one('report_ready')?.report, fin = one('finished'), rec = one('recovery_checked');
+  const asks = of('approval_requested'), decs = of('approval_decided');
+
+  $('#head').innerHTML = `<a class="back" href="#">← 목록</a><h1>${esc(rep?.title || (d ? d.cause : '조사 ' + r.run_id))}</h1>
+    <p>${esc(r.run_id)} · 시작 ${kst(r.started_at)} · 켠 장애 ${esc(r.fault || '모름')} · 알람 ${esc(alert?.service)} ${esc(alert?.rule)} ${esc(alert?.value)} · ${esc(OUTCOME[r.outcome] || STATUS[r.status] || '')}</p>`;
+
+  // 1. 최종 판단
+  const cause = d?.cause || rep?.cause || (unc ? '원인 불확실' : '아직 판단 전');
+  const finalBox = `<div class="final"><h3>최종 판단</h3><div class="cause">${esc(cause)}</div><dl class="kv">
+    ${d ? `<dt>원인 프로그램</dt><dd><b>${esc(d.target)}</b> (확신 ${esc(d.confidence)})</dd><dt>근거</dt><dd>${ids(d.evidence_ids, recs)}</dd>` : ''}
+    ${d?.chain?.length ? `<dt>이어진 순서</dt><dd class="chain">${d.chain.map(c => `<span>${esc(c)}</span>`).join('→')}</dd>` : ''}
+    ${unc ? `<dt>불확실 이유</dt><dd>${esc(unc.reason || unc.message || '')}</dd>` : ''}
+    ${asks.map(a => `<dt>조치 제안 ${a.round}</dt><dd>${esc(a.plan.title)} <span class="note">(${esc(a.plan.reason)})</span></dd>`).join('')}
+    ${decs.map(a => `<dt>승인 ${a.round}</dt><dd>${a.decision === 'approved' ? '승인' : '거절'} <span class="note">${esc(a.reason)}</span></dd>`).join('')}
+    ${rec ? `<dt>복구 확인</dt><dd>${rec.recovered ? '정상으로 돌아옴' : '아직 아님'} ${(rec.metrics || []).map(m => `<span class="note">${esc(m.name)} ${m.before}${esc(m.unit)} → ${m.after}${esc(m.unit)}</span>`).join(' ')}</dd>` : ''}
+    ${fin ? `<dt>결과</dt><dd>${esc(OUTCOME[fin.outcome] || fin.outcome)} ${esc(fin.message || '')}</dd>` : ''}
+    ${rep?.summary ? `<dt>보고서 요약</dt><dd>${esc(rep.summary)}</dd>` : ''}
+  </dl></div>`;
+  const g = r.grade;
+  const gradeBox = `<div><h3>채점 (지은님 채점기, 정답지 기준)</h3>${g ? `<table><tbody>${Object.entries(g).map(([k, v]) => `<tr><td>${esc(GRADE[k] || k)}</td><td class="${esc(v.verdict)}"><b>${esc(v.verdict)}</b></td><td class="note">${esc(v.detail)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">이 장애는 아직 정답지가 없어 채점하지 않았습니다.</p>'}</div>`;
+
+  // 2. 어디를 어떻게 분석했나
+  const byAgent = {};
+  E.forEach(e => {
+    const a = e.agent || e.report?.agent;
+    if (!a || !['tool_call', 'tool_result', 'agent_started', 'agent_done', 'retry_requested'].includes(e.type)) return;
+    (byAgent[a] ||= []).push(e);
+  });
+  const agents = Object.entries(byAgent).map(([a, evs]) => {
+    const results = Object.fromEntries(evs.filter(e => e.type === 'tool_result').map(e => [e.call_id, e]));
+    const done = evs.filter(e => e.type === 'agent_done').map(e => e.report);
+    const steps = evs.map(e => {
+      if (e.type === 'retry_requested') return `<div class="step"><b>재조사 요청</b> ${esc(e.question)}</div>`;
+      if (e.type === 'agent_started' && e.round) return `<h3>재조사 ${e.round}회차</h3>`;
+      if (e.type !== 'tool_call') return '';
+      const res = results[e.call_id];
+      return `<div class="step"><div class="th">${esc(e.thought)}</div><code>${esc(e.tool)} ${esc(JSON.stringify(e.args))}</code>${res ? `<div class="res">${esc(res.summary)}${(res.records || []).length ? `<div class="rec">${res.records.map(x => `<div><b>${esc(x.id)}</b> [${esc(x.source)}] ${esc(x.summary)}</div>`).join('')}</div>` : ''}</div>` : ''}</div>`;
+    }).join('');
+    const reports = done.map(p => `<h3>보고</h3><div><b>${esc(p.conclusion)}</b></div>
+      ${p.suspects?.length ? `<div>의심: <ul>${p.suspects.map(x => `<li>${esc(x.cause)} <span class="pill">${esc(x.confidence)}</span> <span class="rec">${ids(x.evidence_ids, recs)}</span></li>`).join('')}</ul></div>` : '<div class="note">의심 원인 없음</div>'}
+      ${p.ruled_out?.length ? `<div>아님: <ul>${p.ruled_out.map(x => `<li>${esc(x.cause)} <span class="note">${esc(x.reason)}</span></li>`).join('')}</ul></div>` : ''}
+      ${p.unknowns?.length ? `<div>확인 못 함: <ul>${p.unknowns.map(x => `<li class="note">${esc(x)}</li>`).join('')}</ul></div>` : ''}`).join('');
+    const calls = evs.filter(e => e.type === 'tool_call').length;
+    return `<div class="agent"><h3>${esc(AGENT[a] || a)}</h3><div class="note">도구 ${calls}번</div>${steps}${reports}</div>`;
+  }).join('');
+
+  // 3. 시간 순서
+  const tl = (d?.timeline || rep?.timeline || []);
+  const ruled = (d?.ruled_out || rep?.ruled_out || []);
+
+  $('#main').innerHTML = `
+  <section><div class="verdict">${finalBox}${gradeBox}</div></section>
+  ${route ? `<section><h2>라우터 판단</h2><p>${esc(route.thought)}</p><p class="note">심각도 ${esc(route.severity)} · 담당 ${route.agents.map(a => esc(AGENT[a] || a)).join(', ')} · 범위 ${kst(route.scope.start)} ~ ${kst(route.scope.end)} (${route.scope.targets.map(esc).join(', ')})</p></section>` : ''}
+  <section><h2>어디를 어떻게 분석했나</h2>${agents ? `<div class="agents">${agents}</div>` : '<p class="note">담당 AI 조사 기록이 아직 없습니다.</p>'}</section>
+  ${tl.length ? `<section><h2>시간 순서</h2><table><tbody>${tl.map(t => `<tr><td>${kst(t.at)}</td><td class="role ${esc(t.role)}">${esc({cause: '원인', symptom: '증상', unrelated: '무관', action: '조치'}[t.role] || t.role)}</td><td>${esc(t.text)} ${t.evidence_id ? `<span class="rec">${ids([t.evidence_id], recs)}</span>` : ''}</td></tr>`).join('')}</tbody></table></section>` : ''}
+  ${ruled.length ? `<section><h2>원인이 아닌 것</h2><table><thead><tr><th>후보</th><th>이유</th><th>찾은 담당</th></tr></thead><tbody>${ruled.map(x => `<tr><td>${esc(x.cause)}</td><td>${esc(x.reason)} <span class="rec">${ids(x.evidence_ids, recs)}</span></td><td>${esc(AGENT[x.found_by] || x.found_by)}</td></tr>`).join('')}</tbody></table></section>` : ''}
+  <section><details><summary>이벤트 원본 ${E.length}개</summary><pre>${esc(JSON.stringify(E, null, 1))}</pre></details></section>`;
+}
+
+function route() { const k = location.hash.slice(1); (k ? detail(k) : list()).catch(e => { $('#main').innerHTML = `<p class="empty">불러오지 못했습니다: ${esc(e.message)}</p>`; }); window.scrollTo(0, 0); }
+addEventListener('hashchange', route); route();
+setInterval(() => { if (!location.hash.slice(1)) list().catch(() => {}); }, 30000);
+</script>
+</body>
+</html>
