@@ -230,6 +230,33 @@ class Graph(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((asked.agent, asked.question), ("dependency", retry()["retry"]["question"]))
         self.assertEqual(next(e for e in events if e.type == "analysis_done").retries[0].question, asked.question)
 
+    async def test_real_infra_records_and_retry_reach_commander(self):
+        # 진짜 인프라 담당이 조회한 기록을 지휘관이 보고, 재조사 질문에도 진짜 인프라 담당이 답한다
+        calls = []
+
+        async def infra_run(alert, scope, write, *, round=0, question=None, prior_records=()):
+            calls.append((round, question, [r.id for r in prior_records]))
+            record = s.Record(id=f"infra-rec-{round}", source="prometheus", at=ALERT.fired_at, summary=f"파드 기록 {round}")
+            write(s.AgentStarted(at=ALERT.fired_at, agent="infra", round=round))
+            write(s.ToolResult(at=ALERT.fired_at, agent="infra", call_id=f"infra-{round}", summary="x", records=[record]))
+            report = s.AgentReport(agent="infra", conclusion=f"인프라 답 {round}", suspects=[], ruled_out=[], unknowns=["x"])
+            write(s.AgentDone(at=ALERT.fired_at, report=report))
+            return report, 1
+
+        ask = retry()
+        ask["retry"] = {"agent": "infra", "question": "파드가 언제 꺼졌나요?"}
+        client = FakeClient(ask, diagnose(), PLAN)
+        with mock.patch.object(graph.infra, "enabled", return_value=True), \
+                mock.patch.object(graph.infra, "run", infra_run):
+            events = await self.run_graph(client, ["approved"])
+
+        self.assertIn("파드 기록 0", client.requests[0]["messages"][1]["content"])
+        self.assertIn("파드 기록 1", client.requests[1]["messages"][1]["content"])
+        self.assertEqual([c[:2] for c in calls], [(0, None), (1, "파드가 언제 꺼졌나요?")])
+        self.assertIn("infra-rec-0", calls[1][2])
+        done = next(e for e in events if e.type == "analysis_done").retries[0]
+        self.assertEqual((done.agent, done.answer), ("infra", "인프라 답 1"))
+
     async def test_uncertain(self):
         answer = {"thought": "기록이 비었다", "decision": "uncertain", "diagnosis": None, "retry": None,
                   "candidates": [{"cause": "payment 오류", "support": "실패가 payment 에서 남",
