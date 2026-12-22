@@ -41,6 +41,7 @@ WaitApproval = Callable[[int], Awaitable[s.ApprovalRequest]]
 class State(TypedDict):
     # 체크포인트에 저장되므로 pydantic 객체 대신 dict 로 둔다
     alert: dict
+    scope: dict | None  # router 가 정한 조사 범위 (Scope). 재조사 때 다시 쓴다
     found: bool  # 가짜 조사의 결말. 진짜 AI 를 붙이면 없앤다
     started: float  # 시작한 시각 (time.monotonic)
     reports: Annotated[list[dict], add]  # 담당 AI 보고 (AgentReport)
@@ -102,14 +103,13 @@ async def router(state: State) -> Command:
     branches = [Send("agent", AgentInput(name=a, found=state["found"], started=state["started"],
                                          alert=state["alert"], scope=scope, question=None))
                 for a in decision.agents]
-    return Command(goto=[*branches, Send("extra_check", state)])
+    return Command(goto=[*branches, Send("extra_check", state)], update={"scope": scope})
 
 
 async def agent(inp: AgentInput) -> dict:
     """담당 AI 한 명. 세 명이 동시에 돈다."""
     if inp["name"] == "infra" and infra.enabled():
-        report, calls = await infra.run(s.Alert(**inp["alert"]), s.Scope(**inp["scope"]), get_stream_writer())
-        return {"reports": [report.model_dump(mode="json")], "tool_calls": calls}
+        return await run_infra(inp["alert"], inp["scope"])
     if inp["name"] == "service" and service.enabled():
         report, calls = await service.run(s.Alert(**inp["alert"]), s.Scope(**inp["scope"]), get_stream_writer())
         return {"reports": [report.model_dump(mode="json")], "tool_calls": calls}
@@ -119,6 +119,18 @@ async def agent(inp: AgentInput) -> dict:
     assert isinstance(done, s.AgentDone)
     return {"reports": [done.report.model_dump(mode="json")],
             "tool_calls": sum(isinstance(e, s.ToolCall) for e in events), "records": records_in(events)}
+
+
+async def run_infra(alert: dict, scope: dict, **again) -> dict:
+    """진짜 인프라 담당을 돌린다. 지휘관이 근거의 시각과 내용을 볼 수 있게 조회한 기록도 함께 넘긴다."""
+    write, events = get_stream_writer(), []
+
+    def send(event: s.Event) -> None:
+        events.append(event)
+        write(event)
+
+    report, calls = await infra.run(s.Alert(**alert), s.Scope(**scope), send, **again)
+    return {"reports": [report.model_dump(mode="json")], "tool_calls": calls, "records": records_in(events)}
 
 
 async def extra_check(state: State) -> dict:
@@ -174,8 +186,17 @@ async def retry(state: State) -> dict:
     reports = [s.AgentReport(**r) for r in state["reports"]]
     ask = state.get("next_retry")
     name = ask["agent"] if ask else next(r.agent for r in reversed(latest(reports)) if r.unknowns)
-    events, record = fake.retry(len(state["retries"]) + 1, name)
-    if ask:  # 답은 아직 가짜 담당이 준다. 질문만 지휘관 AI 의 것으로 바꾼다
+    round = len(state["retries"]) + 1
+    if name == "infra" and infra.enabled():
+        left = next((r.unknowns for r in latest(reports) if r.agent == name), [])
+        question = ask["question"] if ask else f"확인하지 못한 것을 다시 봐 주세요: {'; '.join(left)}"
+        get_stream_writer()(s.RetryRequested(at=now(), round=round, agent=name, question=question))
+        out = await run_infra(state["alert"], state["scope"], round=round, question=question,
+                              prior_records=[s.Record(**r) for r in state["records"]])
+        record = s.Retry(round=round, agent=name, question=question, answer=out["reports"][0]["conclusion"])
+        return {**out, "retries": [record.model_dump(mode="json")]}
+    events, record = fake.retry(round, name)
+    if ask:  # 다른 담당의 답은 아직 가짜 담당이 준다. 질문만 지휘관 AI 의 것으로 바꾼다
         first = events[0]
         assert isinstance(first, s.RetryRequested)
         events[0] = first.model_copy(update={"question": ask["question"]})
@@ -273,7 +294,7 @@ async def run(request: s.StartRequest, wait_approval: WaitApproval) -> AsyncIter
     thread = uuid.uuid4().hex
     config = {"configurable": {"thread_id": thread}}
     data: dict | Command = State(
-        alert=(request.alert or fake.ALERT).model_dump(mode="json"), found=request.fake == "found",
+        alert=(request.alert or fake.ALERT).model_dump(mode="json"), scope=None, found=request.fake == "found",
         started=time.monotonic(), reports=[], retries=[], tool_calls=0, round=0,
         records=[], real=False, diagnosis=None, next_retry=None, plans=[], rejected=[])
     try:
