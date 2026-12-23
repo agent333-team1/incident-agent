@@ -4,5 +4,6 @@
   "flag": {"name": "paymentFailure", "on": "50%", "off": "off"},
   "culprit": "payment",
   "traps": ["checkout"],
-  "expect_uncertain": false
+  "expect_uncertain": false,
+  "owners": ["service", "dependency"]
 }
