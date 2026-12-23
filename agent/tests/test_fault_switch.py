@@ -152,6 +152,75 @@ class AutoOffTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(flags.variants["cartFailure"], "50%")
         await board.off("cart-failure")
 
+    async def test_auto_off_retries_until_off(self):
+        flags, scale = FakeFlags(), FakeScale()
+        board = fs.Switchboard(flags, scale, auto_off_sec=0.05, retry_sec=0.05)
+        await board.on("ad-failure")
+        real, fails = flags.set, [2]
+
+        def flaky(flag, variant):
+            if fails[0]:
+                fails[0] -= 1
+                raise OSError("flagd 연결 거부")
+            real(flag, variant)
+        flags.set = flaky
+        await asyncio.sleep(0.4)
+        self.assertEqual(flags.variants["adFailure"], "off")
+        self.assertNotIn("ad-failure", board.timers)
+
+    async def test_manual_off_stops_retry(self):
+        flags, scale = FakeFlags(), FakeScale()
+        board = fs.Switchboard(flags, scale, auto_off_sec=0.05, retry_sec=0.1)
+        await board.on("ad-failure")
+        real = flags.set
+        flags.set = lambda f, v: (_ for _ in ()).throw(OSError("down"))
+        await asyncio.sleep(0.1)  # 자동 끄기가 한 번 실패하고 재시도를 기다리는 중
+        flags.set = real
+        await board.off("ad-failure")
+        board.auto_off_sec = 60  # cart 는 자기 타이머로 꺼지지 않게
+        await board.on("cart-failure")
+        await asyncio.sleep(0.2)
+        self.assertEqual(flags.variants["cartFailure"], "50%")  # 남은 재시도가 cart 를 건드리지 않는다
+        await board.off("cart-failure")
+
+
+class ResumeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_resume_restores_timer(self):
+        flags, scale = FakeFlags(), FakeScale()
+        flags.variants["adFailure"] = "on"  # 재시작 전에 켜 둔 장애
+        board = fs.Switchboard(flags, scale, auto_off_sec=0.05)
+        await board.resume()
+        self.assertIn("ad-failure", board.timers)
+        self.assertIsNotNone(board.on_at.get("ad-failure"))
+        await asyncio.sleep(0.2)
+        self.assertEqual(flags.variants["adFailure"], "off")
+
+    async def test_resume_waits_for_flagd(self):
+        flags, scale = FakeFlags(), FakeScale()
+        flags.variants["adFailure"] = "on"
+        real, fails = flags.read, [1]
+
+        def flaky():
+            if fails[0]:
+                fails[0] -= 1
+                raise OSError("flagd 연결 거부")
+            return real()
+        flags.read = flaky
+        board = fs.Switchboard(flags, scale, auto_off_sec=60, retry_sec=0.05)
+        await board.resume()
+        self.assertIn("ad-failure", board.timers)
+        board.timers["ad-failure"].cancel()
+
+    def test_startup_runs_resume(self):
+        flags, scale = FakeFlags(), FakeScale()
+        scale.replicas["astronomy-db"] = 0  # 재시작 전에 켜 둔 db-down
+        board = fs.Switchboard(flags, scale, auto_off_sec=60)
+        with TestClient(fs.create_app(board, token=TOKEN)) as client:
+            body = client.get("/faults", headers=AUTH).json()
+            db = next(f for f in body if f["active"])
+            self.assertIsNotNone(db["on_at"])
+            self.assertIn(db["id"], board.timers)
+
 
 if __name__ == "__main__":
     unittest.main()

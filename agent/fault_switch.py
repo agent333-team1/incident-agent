@@ -32,6 +32,7 @@ import os
 import ssl
 import time
 import urllib.request
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Protocol
@@ -92,8 +93,9 @@ class Switchboard:
     """장애를 한 번에 하나만 켜고, 일정 시간 뒤 끈다."""
 
     def __init__(self, flags: Flags, scale: Scale, auto_off_sec: float = 600,
-                 notify: Callable[[dict], str | None] | None = None):
+                 notify: Callable[[dict], str | None] | None = None, retry_sec: float = 5):
         self.flags, self.scale, self.auto_off_sec, self.notify = flags, scale, auto_off_sec, notify
+        self.retry_sec = retry_sec
         self.on_at: dict[str, str] = {}
         self.timers: dict[str, asyncio.Task] = {}
         self.lock = asyncio.Lock()
@@ -145,15 +147,37 @@ class Switchboard:
 
     async def _auto_off(self, fault_id: str) -> None:
         await asyncio.sleep(self.auto_off_sec)
-        self.timers.pop(fault_id, None)  # 자기 자신을 취소하지 않게 먼저 뺀다
-        log.info("auto off %s", fault_id)
-        await self.off(fault_id)
+        me = asyncio.current_task()
+        while True:
+            log.info("auto off %s", fault_id)
+            try:
+                await self.off(fault_id)
+                return
+            except Exception as error:  # flagd·쿠버네티스가 잠깐 안 되면 꺼질 때까지 다시 한다
+                log.warning("auto off 실패, %s초 뒤 다시 (%s): %s", self.retry_sec, fault_id, error)
+                self.timers[fault_id] = me  # 사람이 끄면 이 재시도도 멈춘다
+                await asyncio.sleep(self.retry_sec)
+
+    async def resume(self) -> None:
+        """서버가 다시 켜졌을 때 이미 켜져 있는 장애에 자동 끄기 타이머를 다시 건다. 켠 시각은 다시 켜진 시각으로 본다."""
+        while True:
+            try:
+                active = self._active()
+                break
+            except Exception as error:
+                log.warning("켜진 장애를 읽지 못해 %s초 뒤 다시: %s", self.retry_sec, error)
+                await asyncio.sleep(self.retry_sec)
+        for fault_id in active:
+            if fault_id not in self.timers:
+                self.on_at.setdefault(fault_id, now())
+                self.timers[fault_id] = asyncio.create_task(self._auto_off(fault_id))
+                log.info("timer restored %s", fault_id)
 
     async def off(self, fault_id: str) -> dict:
         fault = get(fault_id)
         async with self.lock:
             timer = self.timers.pop(fault_id, None)
-            if timer:
+            if timer and timer is not asyncio.current_task():  # 자동 끄기가 자기 자신을 취소하지 않게
                 timer.cancel()
             self._switch(fault, False)
             self.on_at.pop(fault_id, None)
@@ -173,7 +197,13 @@ def get(fault_id: str) -> Fault:
 
 
 def create_app(board: Switchboard, token: str, cors_origins: list[str] | None = None) -> FastAPI:
-    app = FastAPI(title="장애 스위치")
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        task = asyncio.create_task(board.resume())
+        yield
+        task.cancel()
+
+    app = FastAPI(title="장애 스위치", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=cors_origins or ["*"],
                        allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
 
