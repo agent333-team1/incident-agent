@@ -13,7 +13,6 @@ export function exampleInvestigations(now = Date.now()): InvestigationSummary[] 
       started_at: ago(6),
       status: "waiting_approval",
       outcome: null,
-      trigger: "watcher",
     },
     {
       run_id: "예시-2",
@@ -21,15 +20,13 @@ export function exampleInvestigations(now = Date.now()): InvestigationSummary[] 
       started_at: ago(2),
       status: "running",
       outcome: null,
-      trigger: "watcher",
     },
     {
       run_id: "예시-3",
-      alert: { source: "prometheus", service: "checkout", rule: "주문 실패율 > 5%", value: "12.1%", fired_at: ago(48) },
+      alert: { source: "manual", service: "checkout", rule: "주문 실패율 > 5%", value: "12.1%", fired_at: ago(48) },
       started_at: ago(48),
       status: "finished",
       outcome: "recovered",
-      trigger: "manual",
     },
     {
       run_id: "예시-4",
@@ -37,7 +34,6 @@ export function exampleInvestigations(now = Date.now()): InvestigationSummary[] 
       started_at: ago(95),
       status: "finished",
       outcome: "uncertain",
-      trigger: "watcher",
     },
   ];
 }

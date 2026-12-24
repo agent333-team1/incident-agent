@@ -182,8 +182,6 @@ export type InvestigationSummary = {
   started_at: string;
   status: InvestigationStatus;
   outcome: Outcome | null;
-  /** 누가 시작했는지. 서버에 아직 없는 칸이라 비어 있을 수 있다 (이슈 #12 의 선택 요청) */
-  trigger?: "manual" | "watcher";
 };
 
 export async function listInvestigations(): Promise<{ items: InvestigationSummary[]; example: boolean }> {
