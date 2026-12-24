@@ -159,6 +159,26 @@ class ToolTest(unittest.TestCase):
                       out.records[0].summary)
         self.assertEqual(out.chart.points, [310, 495, 220])
 
+    def test_alerted_service_is_always_included(self):
+        """한도에 가까운 10개에 들지 않아도 알림이 온 서비스의 파드는 돌려준다."""
+        names = [f"app{c}-6ccd8d9cb-pp69k" for c in "bcdfghjklmnp"]  # 한도의 80% 를 쓰는 12개
+        use = {**{n: 80 for n in names}, "frontend-6ccd8d9cb-pp69k": 10, "frontend-proxy-6ccd8d9cb-pp69k": 10}
+        prom = FakePrometheus(
+            container_memory_working_set_bytes=[series({"pod": n}, [v * MI] * 3) for n, v in use.items()],
+            container_spec_memory_limit_bytes=[series({"pod": n}, [100 * MI]) for n in use])
+        args, scope = {"target": "pod", "metric": "memory"}, SCOPE.model_copy(update={"targets": ["frontend"]})
+        out = make_tools(prom).execute("get_metrics", args, scope)
+        pods = [r.raw["pod"] for r in out.records]
+        self.assertEqual(len(pods), 11)
+        self.assertEqual(pods[-1], "frontend-6ccd8d9cb-pp69k")  # frontend-proxy 는 다른 서비스다
+        self.assertIn("알림이 온 frontend: frontend-6ccd8d9cb-pp69k 메모리: 10Mi → 10Mi", out.summary)
+
+        top = make_tools(prom).execute("get_metrics", args, SCOPE.model_copy(update={"targets": ["appb"]}))
+        self.assertEqual(len(top.records), 10)  # 이미 10개에 들었으면 두 번 넣지 않는다
+
+        gone = make_tools(prom).execute("get_metrics", args, SCOPE.model_copy(update={"targets": ["payment"]}))
+        self.assertIn("알림이 온 payment: memory 지표가 없어 확인하지 못했다", gone.summary)
+
     def test_node_memory_is_gauge(self):
         out = make_tools(down()).execute("get_metrics", {"target": "node", "metric": "memory"}, SCOPE)
         self.assertIsInstance(out.chart, s.GaugeChart)
@@ -188,6 +208,16 @@ class ToolTest(unittest.TestCase):
 
 
 class InfraAgentTest(unittest.TestCase):
+    def test_never_looks_past_now(self):
+        """조사 범위의 끝이 아직 오지 않았으면 지금까지만 보고, 어디까지 봤는지 알려 준다."""
+        current = END - timedelta(minutes=2)
+        for args in ({}, {"end": END.isoformat()}):  # AI 가 끝 시각을 직접 적어도 같다
+            tools, seen = make_tools(down(), clock=lambda: current), []
+            tools._range = lambda query, start, end, real=tools._range: seen.append(end) or real(query, start, end)
+            out = tools.execute("get_pod_status", args, SCOPE)
+            self.assertEqual(set(seen), {current})
+            self.assertIn(f"{current:%H:%M:%S} UTC 까지 확인한 결과다", out.summary)
+
     def test_normal_flow(self):
         llm = ScriptedLLM(
             ask("get_pod_status"), ask("get_metrics", target="node", metric="memory"),
