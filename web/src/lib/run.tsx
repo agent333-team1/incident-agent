@@ -12,6 +12,7 @@ import {
   startInvestigation,
   statusUrl,
 } from "./agent";
+import { localizeEvent } from "./localTime";
 
 const STORAGE_KEY = "incident-agent:run";
 
@@ -35,6 +36,7 @@ export function RunProvider({ children }: { children: React.ReactNode }) {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [connection, setConnection] = useState<Connection>("idle");
   const source = useRef<EventSource | null>(null);
+  const exampleAlert = useRef(false);
 
   const close = () => {
     source.current?.close();
@@ -49,7 +51,10 @@ export function RunProvider({ children }: { children: React.ReactNode }) {
     source.current = es;
     es.onopen = () => setConnection("open");
     es.onmessage = (m) => {
-      const event = JSON.parse(m.data) as AgentEvent;
+      const raw = JSON.parse(m.data) as AgentEvent;
+      if (raw.type === "alert_received") exampleAlert.current = !!raw.example;
+      // 예시 알림의 기록은 처음부터 한국 시각이라 바꾸지 않는다
+      const event = exampleAlert.current ? raw : localizeEvent(raw);
       // 다시 붙으면 서버가 못 받은 것부터 보내지만, 혹시 겹쳐도 seq 로 거른다
       setEvents((prev) => (prev.length && prev[prev.length - 1].seq >= event.seq ? prev : [...prev, event]));
       if (event.type === "finished") {
