@@ -27,6 +27,7 @@ def done(agent, *suspects):
 def test_answer_file_in_repo_loads():
     answer, data = answers.load("payment-failure")
     assert answer.culprit == "payment" and answer.traps == ("checkout",)
+    assert answer.owners == ("service", "dependency")
     assert data["flag"]["name"] == "paymentFailure"
 
 
@@ -60,6 +61,38 @@ def test_agent_uncertain_scenario():
     a = Answer("s2", expect_uncertain=True)
     assert check_agent([done("service", ("payment: 실패", "medium"))], a, "service").verdict == "pass"
     assert check_agent([done("service", ("payment: 실패", "high"))], a, "service").verdict == "fail"
+
+
+OWNED = Answer("s3", culprit="payment", traps=("checkout",), owners=("service", "dependency"))
+
+
+def test_agent_not_owner_with_no_suspects_is_na():
+    j = check_agent([done("infra", ("payment: 메모리 조금 오름", "low"))], OWNED, "infra")
+    assert j.verdict == "n/a"
+
+
+def test_owner_with_no_suspects_still_fails():
+    assert check_agent([done("dependency")], OWNED, "dependency").verdict == "fail"
+
+
+def test_agent_not_owner_still_fails_on_wrong_pick_and_passes_on_culprit():
+    assert check_agent([done("infra", ("checkout: CPU 급증", "medium"))], OWNED, "infra").verdict == "fail"
+    assert check_agent([done("infra", ("payment: 파드 재시작", "high"))], OWNED, "infra").verdict == "pass"
+
+
+def test_without_owners_keeps_old_rule():
+    assert check_agent([done("infra")], ANSWER, "infra").verdict == "fail"
+
+
+def test_answer_file_reads_owners(tmp_path):
+    base = {"scenario": "a", "flag": {}, "culprit": "x"}
+    (tmp_path / "a.json").write_text(json.dumps({**base, "owners": ["infra"]}), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].owners == ("infra",)
+    (tmp_path / "a.json").write_text(json.dumps(base), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].owners is None
+    (tmp_path / "a.json").write_text(json.dumps({**base, "owners": ["db"]}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        answers.load("a", tmp_path)
 
 
 def test_runs_save_and_load(tmp_path):

@@ -16,5 +16,9 @@
     "checkout",
     "frontend"
   ],
-  "observed": "payment·checkout 에러율 40~67%, Invalid token."
+  "observed": "payment·checkout 에러율 40~67%, Invalid token.",
+  "owners": [
+    "service",
+    "dependency"
+  ]
 }
