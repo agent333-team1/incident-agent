@@ -1,0 +1,114 @@
+{
+ "source": "incident-watcher 로그 (알림 창구는 에이전트 서버가 없어 502, 사건 기록 없음)",
+ "window": [
+  "2026-12-20T15:32:59Z",
+  "2026-12-20T15:50:02Z"
+ ],
+ "alerts": [
+  {
+   "at": "2026-12-20T15:38:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:39:20Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:39:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:40:20Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:40:50Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:40:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:41:20Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:41:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:42:20Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:42:50Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:42:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:44:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:45:20Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:45:50Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:45:50Z",
+   "service": "frontend-proxy",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:45:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:46:20Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:46:20Z",
+   "service": "frontend-proxy",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:46:50Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:46:50Z",
+   "service": "frontend-proxy",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:49:50Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  }
+ ]
+}

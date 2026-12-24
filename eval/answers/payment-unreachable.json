@@ -1,0 +1,20 @@
+{
+  "scenario": "payment-unreachable",
+  "description": "checkout 이 payment 에 닿지 못한다(잘못된 주소로 보냄). 증상은 결제 실패와 비슷하지만 payment 자체는 멀쩡하다. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "paymentUnreachable",
+    "on": "on",
+    "off": "off"
+  },
+  "culprit": "checkout",
+  "traps": [
+    "payment"
+  ],
+  "watch": [
+    "checkout",
+    "payment",
+    "frontend"
+  ],
+  "expect_uncertain": false,
+  "observed": "checkout 에러율 100%, dns lookup badAddress, payment 트레이스 0."
+}

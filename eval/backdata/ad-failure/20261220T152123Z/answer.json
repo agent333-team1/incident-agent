@@ -1,0 +1,57 @@
+{
+ "scenario": "ad-failure",
+ "description": "ad 서비스가 광고 요청에 에러를 낸다. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "adFailure",
+  "on": "on",
+  "off": "off"
+ },
+ "culprit": "ad",
+ "traps": [
+  "frontend"
+ ],
+ "watch": [
+  "ad",
+  "frontend"
+ ],
+ "expect_uncertain": false,
+ "fault": {
+  "kind": "flag",
+  "name": "adFailure",
+  "on": "on",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T15:21:23Z",
+ "fault_off_at": "2026-12-20T15:31:26Z",
+ "recovered_at": "2026-12-20T15:32:56Z",
+ "peak_while_on": {
+  "ad": {
+   "p95_ms": 1.9864,
+   "error_ratio": 0.1333
+  },
+  "frontend": {
+   "p95_ms": 41.7844,
+   "error_ratio": 0.0098
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "train",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "ad span_error_ratio",
+   "checkout span_p95_latency"
+  ],
+  "first_alert_after_s": 26,
+  "caught_culprit": true
+ },
+ "case_card": {
+  "symptom": "ad 에러율 최대 13%, 응답 시간 그대로. 감시가 ad 에러율 경보를 낸다.",
+  "cause": "ad 서비스가 광고 요청 일부를 UNAVAILABLE로 실패시킨다(adFailure).",
+  "confusable": "frontend: \"API request failed\"가 frontend에 남지만 실패는 GetAds에서 시작된다.",
+  "how_to_check": "ad 로그 \"GetAds Failed with status UNAVAILABLE\", frontend /api/data → AdService/GetAds 에러 스팬.",
+  "resolution": "adFailure 플래그를 끈다."
+ },
+ "observed": "ad 에러율 최대 13%, GetAds UNAVAILABLE. 앞쪽 구간에 직전 cart 장애의 redis 로그 5건이 섞임."
+}

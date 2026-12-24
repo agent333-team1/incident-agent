@@ -1,0 +1,23 @@
+{
+  "scenario": "traffic-flood",
+  "description": "부하 생성기가 홈페이지에 요청을 쏟아붓는다(클러스터 안에서만). 특정 서비스 고장이 아니라 들어오는 요청이 급증한 것이 원인이다. culprit 칸은 요청을 만든 곳(load-generator)으로 적는다. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "loadGeneratorFloodHomepage",
+    "on": "on",
+    "off": "off"
+  },
+  "culprit": null,
+  "traps": [
+    "frontend",
+    "frontend-proxy"
+  ],
+  "expect_uncertain": false,
+  "watch": [
+    "frontend-proxy",
+    "frontend",
+    "product-catalog",
+    "recommendation"
+  ],
+  "expect_no_alert": true,
+  "observed": "요청 3.5배, 에러 0, 파드 재시작 없음. 부하 증가지만 장애 아님. 부하는 load-generator 가 만든다."
+}

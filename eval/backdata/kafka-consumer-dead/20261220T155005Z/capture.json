@@ -1,0 +1,27 @@
+{
+ "scenario": "kafka-consumer-dead",
+ "began_at": "2026-12-20T15:48:04Z",
+ "ended_at": "2026-12-20T16:02:09Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 78,
+  "log_total": 78,
+  "traces": {
+   "checkout": {
+    "searched": 38,
+    "with_error": 0
+   },
+   "accounting": {
+    "searched": 36,
+    "with_error": 0
+   },
+   "fraud-detection": {
+    "searched": 1,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}

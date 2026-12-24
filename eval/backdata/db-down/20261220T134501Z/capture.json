@@ -1,0 +1,27 @@
+{
+ "scenario": "db-down",
+ "began_at": "2026-12-20T13:43:01Z",
+ "ended_at": "2026-12-20T13:57:04Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 1000,
+  "log_total": 1044,
+  "traces": {
+   "product-catalog": {
+    "searched": 60,
+    "with_error": 60
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 25
+   },
+   "checkout": {
+    "searched": 28,
+    "with_error": 27
+   }
+  },
+  "incidents": 0
+ }
+}

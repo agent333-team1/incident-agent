@@ -1,0 +1,52 @@
+{
+ "scenario": "kafka-consumer-dead",
+ "description": "Kafka 소비자가 멈춰 주문 뒤 처리가 쌓인다. 손님 화면에는 드러나지 않는 조용한 장애. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "kafkaConsumerDead",
+  "on": "on",
+  "off": "off"
+ },
+ "culprit": "fraud-detection",
+ "traps": [
+  "checkout",
+  "accounting"
+ ],
+ "watch": [
+  "checkout",
+  "accounting",
+  "fraud-detection"
+ ],
+ "expect_uncertain": false,
+ "fault": {
+  "kind": "flag",
+  "name": "kafkaConsumerDead",
+  "on": "on",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T15:50:05Z",
+ "fault_off_at": "2026-12-20T16:00:09Z",
+ "recovered_at": "2026-12-20T16:02:09Z",
+ "peak_while_on": {
+  "checkout": {
+   "p95_ms": 4550.0
+  },
+  "accounting": {
+   "p95_ms": 190.0
+  },
+  "fraud-detection": {
+   "p95_ms": 46.0
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "test",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency"
+  ],
+  "first_alert_after_s": 225,
+  "caught_culprit": false
+ },
+ "observed": "fraud-detection 처리량이 켜고 2분 뒤 0. 에러·느려짐 없음. 감시 놓침."
+}

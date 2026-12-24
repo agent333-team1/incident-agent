@@ -1,0 +1,119 @@
+{
+ "source": "incident-watcher 로그 (알림 창구는 에이전트 서버가 없어 502, 사건 기록 없음)",
+ "window": [
+  "2026-12-20T13:28:57Z",
+  "2026-12-20T13:46:00Z"
+ ],
+ "alerts": [
+  {
+   "at": "2026-12-20T13:33:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:33:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:34:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:34:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:35:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:35:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:36:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:36:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:37:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:37:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:38:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:38:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:39:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:39:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:40:15Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:40:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:40:45Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:40:45Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:41:15Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:41:15Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:41:45Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:42:15Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  }
+ ]
+}

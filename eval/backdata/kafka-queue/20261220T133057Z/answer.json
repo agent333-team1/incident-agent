@@ -1,0 +1,59 @@
+{
+ "scenario": "kafka-queue",
+ "description": "Kafka 큐에 문제가 생겨 주문 뒤 처리(accounting, fraud-detection)가 밀린다. 손님 화면에는 거의 드러나지 않는 조용한 장애. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "kafkaQueueProblems",
+  "on": "5sec",
+  "off": "off"
+ },
+ "culprit": "kafka",
+ "traps": [
+  "checkout",
+  "fraud-detection"
+ ],
+ "expect_uncertain": false,
+ "watch": [
+  "checkout",
+  "accounting",
+  "fraud-detection"
+ ],
+ "fault": {
+  "kind": "flag",
+  "name": "kafkaQueueProblems",
+  "on": "5sec",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T13:30:57Z",
+ "fault_off_at": "2026-12-20T13:41:00Z",
+ "recovered_at": "2026-12-20T13:43:00Z",
+ "peak_while_on": {
+  "checkout": {
+   "p95_ms": 15000.0
+  },
+  "accounting": {
+   "p95_ms": 62.8213
+  },
+  "fraud-detection": {
+   "p95_ms": 9750.0
+  }
+ },
+ "watcher_fired": true,
+ "split": "train",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency",
+   "fraud-detection span_p95_latency"
+  ],
+  "first_alert_after_s": 138,
+  "caught_culprit": false
+ },
+ "case_card": {
+  "symptom": "에러율은 거의 그대로. fraud-detection p95가 9.75초, checkout p95가 한때 15초로 튄다. 켜고 2분 뒤 감시 경보(fraud-detection 응답 시간).",
+  "cause": "checkout이 주문 메시지를 한꺼번에 많이 넣어 Kafka orders 큐가 밀리고, 소비자(fraud-detection, accounting)가 늦게 처리한다(kafkaQueueProblems 5sec).",
+  "confusable": "fraud-detection: 느린 것은 소비자지만 원인은 큐에 몰린 메시지다. checkout: 메시지를 넣는 쪽이지 고장은 아니다. accounting의 DB 중복 키(23505) 에러는 평소에도 나는 소음이다.",
+  "how_to_check": "fraud-detection 로그 \"Consumer processing delayed: sleeping 5000ms ... topic orders\"와 checkout 로그 \"send extra Kafka messages for overload simulation\".",
+  "resolution": "kafkaQueueProblems 플래그를 끈다."
+ },
+ "observed": "fraud-detection p95 9.75초, checkout p95 한때 15초, 에러율 거의 그대로. fraud-detection 로그 Consumer processing delayed."
+}

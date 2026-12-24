@@ -1,0 +1,59 @@
+{
+ "scenario": "cart-failure",
+ "description": "cart 가 장바구니 요청 일부를 실패시킨다. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "cartFailure",
+  "on": "50%",
+  "off": "off"
+ },
+ "culprit": "cart",
+ "traps": [
+  "checkout"
+ ],
+ "watch": [
+  "cart",
+  "frontend",
+  "checkout"
+ ],
+ "expect_uncertain": false,
+ "fault": {
+  "kind": "flag",
+  "name": "cartFailure",
+  "on": "50%",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T15:02:16Z",
+ "fault_off_at": "2026-12-20T15:12:19Z",
+ "recovered_at": "2026-12-20T15:19:20Z",
+ "peak_while_on": {
+  "cart": {
+   "p95_ms": 14.2286,
+   "error_ratio": 0.0145
+  },
+  "frontend": {
+   "p95_ms": 41.619
+  },
+  "checkout": {
+   "p95_ms": 15000.0
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "train",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency"
+  ],
+  "first_alert_after_s": 182,
+  "caught_culprit": false
+ },
+ "case_card": {
+  "symptom": "cart 에러율이 최대 1.5%로 아주 조금 오른다. checkout 트레이스 26건 중 13건 에러, 5분 넘는 주문도 있다. 감시는 cart 경보 없음, checkout p95 경보만.",
+  "cause": "cart가 장바구니 저장소(redis)에 접근하지 못한다(cartFailure 50%). 장바구니 비우기(EmptyCart)에서 실패한다.",
+  "confusable": "checkout: 주문이 느려지고 실패하는 곳은 checkout이지만 원인은 cart의 EmptyCart다.",
+  "how_to_check": "cart 로그 \"Wasn't able to connect to redis\", checkout → cart EmptyCart 스팬의 \"Can't access cart storage\".",
+  "resolution": "cartFailure 플래그를 끈다."
+ },
+ "observed": "cart 에러율 최대 1.5%, checkout EmptyCart 실패. 감시는 cart 경보 없음."
+}

@@ -1,0 +1,60 @@
+{
+ "scenario": "payment-failure",
+ "description": "결제 서비스가 요청 일부를 실패시킨다. 손님에게는 주문(checkout) 실패로 보인다.",
+ "flag": {
+  "name": "paymentFailure",
+  "on": "50%",
+  "off": "off"
+ },
+ "culprit": "payment",
+ "traps": [
+  "checkout"
+ ],
+ "expect_uncertain": false,
+ "watch": [
+  "payment",
+  "checkout",
+  "frontend"
+ ],
+ "fault": {
+  "kind": "flag",
+  "name": "paymentFailure",
+  "on": "50%",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T13:02:46Z",
+ "fault_off_at": "2026-12-20T13:12:49Z",
+ "recovered_at": "2026-12-20T13:15:19Z",
+ "peak_while_on": {
+  "payment": {
+   "p95_ms": 5.7,
+   "error_ratio": 0.6667
+  },
+  "checkout": {
+   "p95_ms": 48.0,
+   "error_ratio": 0.6667
+  },
+  "frontend": {
+   "p95_ms": 38.7703
+  }
+ },
+ "watcher_fired": true,
+ "split": "train",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_error_ratio",
+   "payment span_error_ratio"
+  ],
+  "first_alert_after_s": 148,
+  "caught_culprit": true
+ },
+ "case_card": {
+  "symptom": "payment·checkout 에러율이 40~67%로 오른다. 응답 시간은 거의 그대로다. 켜고 약 2분 30초 뒤 감시 경보(checkout, payment 에러율).",
+  "cause": "payment 서비스가 결제 요청 일부를 거절한다(paymentFailure 50%).",
+  "confusable": "checkout: 에러가 checkout에서 가장 많이 보이지만, 실패는 checkout이 부른 payment에서 시작된다.",
+  "how_to_check": "payment 로그 \"Payment request failed. Invalid token\"과 checkout 로그 \"failed to charge card ... Invalid token\"이 같은 시각에 짝으로 나온다. 트레이스 load-generator → frontend → checkout → payment에서 가장 깊은 에러 스팬이 payment다.",
+  "resolution": "paymentFailure 플래그를 끈다. 끄고 약 2분 30초 뒤 에러율 0."
+ },
+ "observed": "payment·checkout 에러율 40~67%, Invalid token."
+}

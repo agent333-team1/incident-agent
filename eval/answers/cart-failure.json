@@ -1,0 +1,20 @@
+{
+  "scenario": "cart-failure",
+  "description": "cart 가 장바구니 요청 일부를 실패시킨다. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "cartFailure",
+    "on": "50%",
+    "off": "off"
+  },
+  "culprit": "cart",
+  "traps": [
+    "checkout"
+  ],
+  "watch": [
+    "cart",
+    "frontend",
+    "checkout"
+  ],
+  "expect_uncertain": false,
+  "observed": "cart 에러율 최대 1.5%, checkout EmptyCart 실패. 감시는 cart 경보 없음."
+}

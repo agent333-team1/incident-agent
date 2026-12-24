@@ -1,0 +1,149 @@
+{
+ "source": "incident-watcher 로그 (알림 창구는 에이전트 서버가 없어 502, 사건 기록 없음)",
+ "window": [
+  "2026-12-20T16:46:07Z",
+  "2026-12-20T17:03:10Z"
+ ],
+ "alerts": [
+  {
+   "at": "2026-12-20T16:47:53Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:49:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:50:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:50:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:51:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:51:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:52:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:52:53Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:52:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:53:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:53:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:54:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:54:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:55:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:55:53Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:55:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:56:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:56:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:57:23Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:57:53Z",
+   "service": "fraud-detection",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T16:59:53Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T17:02:53Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T17:02:53Z",
+   "service": "frontend-proxy",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T17:02:53Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T17:02:53Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T17:02:53Z",
+   "service": "flagd",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T17:02:53Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T17:02:53Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  }
+ ]
+}

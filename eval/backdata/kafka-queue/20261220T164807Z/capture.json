@@ -1,0 +1,27 @@
+{
+ "scenario": "kafka-queue",
+ "began_at": "2026-12-20T16:46:06Z",
+ "ended_at": "2026-12-20T16:59:10Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 202,
+  "log_total": 202,
+  "traces": {
+   "checkout": {
+    "searched": 4,
+    "with_error": 0
+   },
+   "accounting": {
+    "searched": 60,
+    "with_error": 60
+   },
+   "fraud-detection": {
+    "searched": 2,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}
