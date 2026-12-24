@@ -10,6 +10,7 @@ import {
   type Confidence,
   hms,
 } from "@/lib/agent";
+import { easyWords, plainResult } from "@/lib/plainText";
 import { ExampleBadge } from "@/components/ui";
 import { useTypewriter } from "./typewriter";
 
@@ -27,25 +28,25 @@ const AVATAR: Record<Speaker, { c: string; l: string; name: string }> = {
 type Line = { key: string; at: string; from: Speaker; text: string; example?: boolean };
 
 /** 이벤트를 대화 한 줄로 바꾼다. 대화로 보여 줄 것이 없는 이벤트는 null */
-function toLine(e: AgentEvent): Line | null {
+function toLine(e: AgentEvent, tools: Map<string, string>): Line | null {
   const key = String(e.seq);
   switch (e.type) {
     case "router_decision":
-      return { key, at: e.at, example: e.example, from: "router", text: `${e.severity}로 분류했어요. ${e.thought}` };
+      return { key, at: e.at, example: e.example, from: "router", text: `${e.severity}로 분류했어요. ${easyWords(e.thought)}` };
     case "tool_call":
-      return { key, at: e.at, example: e.example, from: e.agent, text: e.thought };
+      return { key, at: e.at, example: e.example, from: e.agent, text: easyWords(e.thought) };
     case "tool_result":
-      return { key, at: e.at, example: e.example, from: e.agent, text: e.summary };
+      return { key, at: e.at, example: e.example, from: e.agent, text: plainResult(tools.get(e.call_id) ?? "", e.summary, e.records) };
     case "agent_done":
-      return { key, at: e.at, example: e.example, from: e.report.agent, text: `정리: ${e.report.conclusion}` };
+      return { key, at: e.at, example: e.example, from: e.report.agent, text: `정리: ${easyWords(e.report.conclusion)}` };
     case "extra_check_started":
       return { key, at: e.at, example: e.example, from: "extra", text: `${e.title} 여부를 확인할게요.` };
     case "extra_check_done":
       return { key, at: e.at, example: e.example, from: "extra", text: e.summary };
     case "retry_requested":
-      return { key, at: e.at, example: e.example, from: "commander", text: `${AGENT_LABEL[e.agent]}, 한 번 더 봐 주세요: ${e.question}` };
+      return { key, at: e.at, example: e.example, from: "commander", text: `${AGENT_LABEL[e.agent]}, 한 번 더 봐 주세요: ${easyWords(e.question)}` };
     case "analysis_done":
-      return { key, at: e.at, example: e.example, from: "commander", text: `근거가 모였어요. 원인은 "${e.diagnosis.cause}"로 정리할게요.` };
+      return { key, at: e.at, example: e.example, from: "commander", text: `근거가 모였어요. 원인은 "${easyWords(e.diagnosis.cause)}"로 정리할게요.` };
     case "cause_uncertain":
       return { key, at: e.at, example: e.example, from: "commander", text: "재조사를 해도 근거가 부족해요. 원인을 지어내지 않고 사람에게 넘길게요." };
     default:
@@ -109,7 +110,7 @@ export function CauseList({ events }: { events: AgentEvent[] }) {
         return (
           <li key={`${r.by}-${r.cause}`} className="animate-fade-up">
             <div className="flex items-start justify-between gap-3 text-sm">
-              <span className={out ? "text-slate-400 line-through" : "font-medium text-slate-800"}>{r.cause}</span>
+              <span className={out ? "text-slate-400 line-through" : "font-medium text-slate-800"}>{easyWords(r.cause)}</span>
               <span
                 className={`shrink-0 text-xs font-semibold ${out ? "text-slate-400" : lead ? "text-red-600" : "text-amber-600"}`}
               >
@@ -118,7 +119,7 @@ export function CauseList({ events }: { events: AgentEvent[] }) {
             </div>
             {out ? (
               <p className="mt-0.5 text-xs text-slate-400">
-                {AGENT_LABEL[r.by]} · {r.reason} {r.example && <ExampleBadge />}
+                {AGENT_LABEL[r.by]} · {easyWords(r.reason ?? "")} {r.example && <ExampleBadge />}
               </p>
             ) : (
               <>
@@ -148,7 +149,8 @@ export const CONFIDENCE_WIDTH = WIDTH;
 
 /** 에이전트 대화: 담당끼리 주고받는 내용을 채팅처럼 보여 준다 */
 export function Chat({ events }: { events: AgentEvent[] }) {
-  const lines = events.map(toLine).filter((l): l is Line => l !== null);
+  const tools = new Map(events.flatMap((e) => (e.type === "tool_call" ? [[e.call_id, e.tool] as const] : [])));
+  const lines = events.map((e) => toLine(e, tools)).filter((l): l is Line => l !== null);
   const finished = events.some((e) => e.type === "analysis_done" || e.type === "cause_uncertain");
   const box = useRef<HTMLDivElement>(null);
 

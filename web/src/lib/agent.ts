@@ -203,6 +203,11 @@ export function hm(iso: string) {
   return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
+/** "2026-12-17T14:07:00+09:00" → "12월 17일" (보는 사람의 시간대) */
+export function md(iso: string) {
+  return new Date(iso).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
+}
+
 /** "2026-12-17T14:07:06+09:00" → "14:07:06" */
 export function hms(iso: string) {
   return new Date(iso).toLocaleTimeString("ko-KR", {
