@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, Check, ChevronDown, Loader2 } from "lucide-react";
 import { ExampleNotice, NoRun, RunTitle, Waiting } from "@/components/RunState";
+import { TriggerTag } from "@/components/TriggerTag";
 import { ExampleBadge } from "@/components/ui";
 import {
   AGENT_LABEL,
@@ -475,7 +476,7 @@ export default function InvestigatePage() {
                 </p>
               )}
               <p className="mt-2 text-xs text-slate-400">
-                {alert.alert.source === "manual" ? "직접 시작" : "자동 감지"} · {md(alert.alert.fired_at)} {hm(alert.alert.fired_at)} 발생 {alert.example && <ExampleBadge />}
+                <TriggerTag source={alert.alert.source} /> {md(alert.alert.fired_at)} {hm(alert.alert.fired_at)} 발생 {alert.example && <ExampleBadge />}
               </p>
             </>
           ) : (
