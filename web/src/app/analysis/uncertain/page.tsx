@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Btn, Card, ExampleBadge, PageHead, Pill } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
 import { AGENT_LABEL, exampleRounds } from "@/lib/agent";
+import { easyWords } from "@/lib/plainText";
 import { useRun } from "@/lib/run";
 
 const AGENTS = ["서비스", "의존성", "인프라", "그 외"];
@@ -45,7 +46,7 @@ export default function UncertainPage() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-300 text-slate-600">
-                <th className="py-3 pr-3 font-medium">원인 후보</th>
+                <th className="w-[30%] py-3 pr-3 font-medium">원인 후보</th>
                 <th className="py-3 pr-3 font-medium">맞다는 근거</th>
                 <th className="py-3 pr-3 font-medium">부족하거나 반대인 근거</th>
                 <th className="py-3 font-medium">상태</th>
@@ -54,12 +55,12 @@ export default function UncertainPage() {
             <tbody>
               {uncertain.candidates.map((c) => (
                 <tr key={c.cause} className="border-b border-slate-200 last:border-0">
-                  <td className={`py-4 pr-3 font-bold ${c.ruled_out ? "line-through" : ""}`}>
-                    {c.cause}
+                  <td className={`py-4 pr-3 font-bold [overflow-wrap:anywhere] ${c.ruled_out ? "line-through" : ""}`}>
+                    {easyWords(c.cause)}
                   </td>
-                  <td className="py-4 pr-3">{c.support}</td>
-                  <td className="py-4 pr-3">{c.against}</td>
-                  <td className="py-4">
+                  <td className="py-4 pr-3">{easyWords(c.support)}</td>
+                  <td className="py-4 pr-3">{easyWords(c.against)}</td>
+                  <td className="whitespace-nowrap py-4">
                     <Pill>{c.ruled_out ? "배제" : "미확정"}</Pill>
                   </td>
                 </tr>
@@ -74,12 +75,12 @@ export default function UncertainPage() {
             {uncertain.retries.map((r) => (
               <div
                 key={r.round}
-                className="rounded-md border border-dashed border-slate-400 p-4 text-sm leading-6"
+                className="rounded-md border border-dashed border-slate-400 break-words p-4 text-sm leading-6"
               >
                 <b>{r.round}회</b> 결론 검토 → {AGENT_LABEL[r.agent]}
-                <p>“{r.question}”</p>
+                <p>“{easyWords(r.question)}”</p>
                 <p>
-                  → {r.answer} {fakeRounds.has(r.round) && <ExampleBadge />}
+                  → {easyWords(r.answer)} {fakeRounds.has(r.round) && <ExampleBadge />}
                 </p>
               </div>
             ))}

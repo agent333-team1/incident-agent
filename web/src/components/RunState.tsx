@@ -4,17 +4,19 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { useRun } from "@/lib/run";
 import { exampleParts } from "@/lib/agent";
+import { alertText } from "@/lib/alertText";
 import { ExampleBadge, SeverityBadge } from "./ui";
 
 /** 화면 제목: 지금 조사 중인 알림의 심각도와 이름 */
 export function RunTitle() {
   const { last } = useRun();
   const alert = last("alert_received")?.alert;
+  const text = alert && alertText(alert);
   const severity = last("router_decision")?.severity;
   return (
     <h1 className="mt-3 flex items-center gap-3 text-[28px] font-semibold tracking-tight">
       {severity && <SeverityBadge level={severity} />}
-      {alert ? `${alert.service} · ${alert.rule}` : "조사 정보를 기다리는 중"}
+      {text ? `${text.service} · ${text.what}` : "조사 정보를 기다리는 중"}
     </h1>
   );
 }

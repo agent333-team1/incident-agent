@@ -10,8 +10,10 @@ import {
   type InvestigationSummary,
   type Outcome,
   hm,
+  md,
   listInvestigations,
 } from "@/lib/agent";
+import { alertText } from "@/lib/alertText";
 import { useRun } from "@/lib/run";
 
 const REFRESH_MS = 5000;
@@ -130,7 +132,7 @@ export function InvestigationList() {
         <thead>
           <tr className="border-b border-slate-200 text-slate-500">
             <th className="px-3 py-3 font-medium">시각</th>
-            <th className="px-3 py-3 font-medium">알림</th>
+            <th className="px-3 py-3 font-medium">알림 (증상이 보인 곳)</th>
             {showTrigger && <th className="px-3 py-3 font-medium">시작</th>}
             <th className="px-3 py-3 font-medium">상태</th>
             <th className="px-3 py-3 font-medium">
@@ -156,6 +158,7 @@ export function InvestigationList() {
           {items?.map((item) => {
             const current = item.run_id === runId;
             const urgent = item.status === "waiting_approval";
+            const text = alertText(item.alert);
             return (
               <tr
                 key={item.run_id}
@@ -164,13 +167,14 @@ export function InvestigationList() {
                 }`}
               >
                 <td className="px-3 py-4 tabular-nums text-slate-600">
+                  <span className="block whitespace-nowrap text-xs text-slate-500">{md(item.started_at)}</span>
                   {hm(item.started_at)}
                   <span className="block font-mono text-[11px] text-slate-400">{item.run_id}</span>
                 </td>
                 <td className="px-3 py-4">
-                  <span className="font-medium">{item.alert.service}</span>
-                  <span className="text-slate-500"> · {item.alert.rule}</span>
-                  <span className="ml-2 tabular-nums text-slate-400">{item.alert.value}</span>
+                  <span className="font-medium">{text.service}</span>
+                  <span className="text-slate-500"> · {text.what}</span>
+                  <span className="ml-2 tabular-nums text-slate-400">{text.value}</span>
                 </td>
                 {showTrigger && (
                   <td className="px-3 py-4 text-slate-500">

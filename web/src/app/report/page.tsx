@@ -5,7 +5,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useTypewriter } from "../investigate/typewriter";
 import { Btn, Card, ExampleBadge, PageHead } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
-import { FOUND_BY_LABEL, collectRecords, hm } from "@/lib/agent";
+import { FOUND_BY_LABEL, collectRecords, hm, md } from "@/lib/agent";
 import { useRun } from "@/lib/run";
 
 const OUTCOME = {
@@ -93,7 +93,7 @@ export default function ReportPage() {
               <ul>
                 {report.timeline.map((t) => (
                   <li key={`${t.at}-${t.text}`}>
-                    <span className="mr-2 tabular-nums text-slate-500">{hm(t.at)}</span>
+                    <span className="mr-2 tabular-nums text-slate-500">{md(t.at)} {hm(t.at)}</span>
                     <span className={t.role === "cause" ? "font-semibold text-red-600" : t.role === "unrelated" ? "text-slate-400" : ""}>
                       {t.text}
                     </span>
