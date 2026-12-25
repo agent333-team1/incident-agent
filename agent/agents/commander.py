@@ -268,7 +268,7 @@ def _fallback_retry(thought: str, reports: list[s.AgentReport], retries: list[s.
 def check_diagnosis(draft: dict[str, Any], alert: s.Alert, ids: set[str], problems: list[str],
                     suspected: set[str] = frozenset()) -> s.Diagnosis | None:
     """AI 가 쓴 원인을 검사해 Diagnosis 로 만든다. 원인으로 정할 수 없으면 None."""
-    cause, target = str(draft.get("cause") or "").strip(), str(draft.get("target") or "").strip()
+    cause, target = str(draft.get("cause") or "").strip().rstrip("."), str(draft.get("target") or "").strip()
     if not cause or not target:
         problems.append("원인이나 대상 프로그램이 비어 있음")
         return None
