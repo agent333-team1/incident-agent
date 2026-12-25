@@ -5,6 +5,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useTypewriter } from "../investigate/typewriter";
 import { Btn, Card, ExampleBadge, PageHead } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
+import { RunbookResult } from "@/components/RunbookPanel";
 import { FOUND_BY_LABEL, collectRecords, hm, md } from "@/lib/agent";
 import { useRun } from "@/lib/run";
 
@@ -169,7 +170,7 @@ export default function ReportPage() {
                   ))}
                 </dl>
                 <p className="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-600">
-                  저장 기능이 생기면 다음에 비슷한 장애가 났을 때 ② 조사에서 자동으로 찾아 쓸 내용이다.
+                  원인과 고친 방법은 조사가 끝나면 RunBook 에 자동으로 저장된다 (오른쪽 RunBook 칸). 다음에 비슷한 장애가 나면 에이전트가 찾아 쓴다.
                 </p>
               </Card>
             </div>
@@ -187,7 +188,7 @@ export default function ReportPage() {
               </p>
             )}
             <p className="mt-3 text-xs leading-5 text-slate-600">
-              저장 기능을 준비 중이라, 지금은 확정해도 과거 장애 기록에 추가되지 않는다
+              확정 버튼은 아직 서버에 저장하지 않는다. RunBook 저장은 확정과 상관없이 자동으로 된다
             </p>
             <Btn variant="outline" className="mt-4 w-full py-3">
               수정 요청
@@ -195,6 +196,9 @@ export default function ReportPage() {
             <Btn variant="outline" className="mt-3 w-full py-3">
               메신저로 공유
             </Btn>
+          </Card>
+          <Card title="RunBook">
+            <RunbookResult />
           </Card>
           <Card title="에이전트가 쓴 근거">
             <ul className="space-y-3 text-sm">

@@ -62,7 +62,7 @@ export default function Home() {
       <div className="animate-fade-up">
         <h1 className="text-[28px] font-semibold tracking-tight">데모 시작</h1>
         <p className="mt-2 text-[15px] text-slate-500">
-          장애 시나리오를 고르면 팀 장비의 데모 쇼핑몰에 진짜 장애가 나고, 에이전트가 바로 조사를 시작한다.
+          장애 시나리오를 고르면 팀 장비의 데모 쇼핑몰에 진짜 장애가 나고, 감시 프로그램이 증상을 감지하면 에이전트가 자동으로 조사를 시작한다.
         </p>
       </div>
 
