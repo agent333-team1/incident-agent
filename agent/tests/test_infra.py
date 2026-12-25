@@ -131,6 +131,21 @@ class ToolTest(unittest.TestCase):
         named = tools.execute("get_pod_status", {"name": "payment"}, SCOPE)
         self.assertFalse(any("OOMKilled" in r.summary for r in named.records))
 
+    def test_termination_time_and_range_in_summary(self):
+        """종료 시각이 없으면 AI 가 누적 재시작 중 예전 OOMKilled 인지 이번 것인지 가리지 못한다 (run-011)."""
+        def pod(finished):
+            return {"metadata": {"name": "recommendation-5f7b6f54d4-w5khp", "uid": "u"}, "status": {
+                "phase": "Running", "startTime": "2026-12-22T04:00:00Z", "containerStatuses": [{
+                    "name": "r", "ready": True, "restartCount": 6, "state": {"running": {}},
+                    "lastState": {"terminated": {"reason": "OOMKilled", "exitCode": 137, "finishedAt": finished}}}]}}
+
+        inside = make_tools(down(), lambda path, params: {"items": [pod("2026-12-22T05:02:00Z")]})
+        text = " ".join(r.summary for r in inside.execute("get_pod_status", {}, SCOPE).records)
+        self.assertIn("OOMKilled(exit 137, 05:02:00 UTC 종료 · 조사 구간 안)", text)
+        before = make_tools(down(), lambda path, params: {"items": [pod("2026-12-21T23:00:00Z")]})
+        text = " ".join(r.summary for r in before.execute("get_pod_status", {}, SCOPE).records)
+        self.assertIn("23:00:00 UTC 종료 · 조사 구간 전", text)
+
     def test_events_by_program_name_include_deployment(self):
         def event(kind, name, reason):
             return {"metadata": {"name": f"{name}.1"}, "involvedObject": {"kind": kind, "name": name}, "reason": reason,
