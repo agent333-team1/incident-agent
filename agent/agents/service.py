@@ -42,6 +42,13 @@ ALLOWED_TOOLS = {"search_traces", "get_trace", "get_logs", "query_range", "query
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 
 
+FREE_LOOKUPS = 2  # RunBook 조회 2번(알림 서비스로, 예외 문구로)은 도구 횟수에 세지 않는다. 실제 기록 확인 5번을 그대로 남긴다
+
+
+def free_lookup(tool: str, lookups: int) -> bool:
+    return tool == "search_runbook" and lookups < FREE_LOOKUPS
+
+
 def allowed_tools() -> set[str]:
     """서비스 담당이 쓸 도구. RunBook 은 RUNBOOK_URL 이 있을 때만 준다 (녹화 재생 평가에서는 끈다: 카드에 정답이 있다)."""
     return ALLOWED_TOOLS | ({"search_runbook"} if os.getenv("RUNBOOK_URL", "").strip() else set())
@@ -102,7 +109,7 @@ async def investigate(
             await emit(event)
 
     await put(s.AgentStarted(at=clock(), agent=AGENT, round=round))
-    calls, idle, seen, looked_up = 0, 0, set(), False
+    calls, lookups, idle, seen = 0, 0, 0, set()
     final: FinalReport | None = None
     failure: str | None = None
     while final is None and failure is None:
@@ -126,7 +133,7 @@ async def investigate(
         blocked = None
         if step.tool not in allowed:
             blocked = f"서비스 담당은 {', '.join(sorted(allowed))} 만 쓴다. 다른 담당의 일은 unknowns 에 넘겨라"
-        elif calls >= MAX_TOOL_CALLS:
+        elif calls >= MAX_TOOL_CALLS and not free_lookup(step.tool, lookups):
             blocked = f"도구는 최대 {MAX_TOOL_CALLS}번만 쓸 수 있고 다 썼다. 지금까지의 기록으로 submit_report 하라"
         elif key in seen:
             blocked = "같은 조건으로 이미 호출했다. 다른 조건을 쓰거나 submit_report 하라"
@@ -139,11 +146,11 @@ async def investigate(
             continue
 
         seen.add(key)
-        if step.tool == "search_runbook" and not looked_up:
-            looked_up = True  # RunBook 첫 조회는 도구 횟수에 세지 않는다 (실제 기록 확인 5번을 그대로 남긴다)
+        if free_lookup(step.tool, lookups):
+            lookups += 1
         else:
             calls += 1
-        call_id = f"{prefix}{calls}"
+        call_id = f"{prefix}{calls + lookups}"
         await put(s.ToolCall(at=clock(), agent=AGENT, call_id=call_id, thought=step.thought, tool=step.tool,
                              args=step.args if isinstance(step.args, dict) else {}))
         try:

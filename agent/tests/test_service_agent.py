@@ -126,3 +126,14 @@ def test_no_high_suspect_never_leaves_unknowns_empty():
     result, _ = run(scripted(ToolRequest("t", "search_traces", {"service": "checkout"}),
                              ToolRequest("t2", "get_trace", {"trace_id": "ab"}), GOOD))
     assert result.report.unknowns == []
+
+
+def test_two_runbook_lookups_are_free_and_call_ids_unique(monkeypatch):
+    """기록 확인 5번을 다 써도 RunBook 두 번째 조회(예외 문구로)는 된다. 세 번째는 막힌다."""
+    monkeypatch.setenv("RUNBOOK_URL", "http://archive/reports/api/runbook")
+    look = [ToolRequest("r", "search_runbook", {"service": x}) for x in ("checkout", "product-catalog", "payment")]
+    logs = [ToolRequest(f"t{i}", "get_logs", {"service": "checkout", "keyword": str(i)}) for i in range(5)]
+    result, box = run(scripted(look[0], *logs, look[1], look[2], GOOD))
+    assert box.ran == ["search_runbook"] + ["get_logs"] * 5 + ["search_runbook"]
+    ids = [e.call_id for e in result.events if e.type == "tool_call"]
+    assert len(ids) == len(set(ids)) == 7
