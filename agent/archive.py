@@ -406,7 +406,7 @@ def create_app(store: Store, collector: Collector | None, interval: float = 30) 
 
     @app.get("/reports/api/runbook")
     def runbook(service: str = "", q: str = "", limit: int = 5) -> dict[str, Any]:
-        return {"cards": store.search_runbook(service, q, max(1, min(limit, 5)))}
+        return {"cards": store.search_runbook(service, q, max(1, min(limit, 100)))}  # 화면은 100장까지 (AI 도구는 5장)
 
     @app.get("/reports/api/runbook/run/{run_key:path}")
     def runbook_of_run(run_key: str) -> dict[str, Any]:

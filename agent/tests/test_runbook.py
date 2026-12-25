@@ -215,3 +215,15 @@ def test_write_api_with_admin_key(tmp_path, monkeypatch):
     assert client.post("/reports/api/runbook", json=new, headers=ok).status_code == 409
     assert client.delete(path, headers=ok).json() == {"deleted": card["id"]}
     assert st.card_of_run(f"{AT}/run-001") is None and client.delete(path, headers=ok).status_code == 404
+
+
+def test_api_limit_up_to_100_but_tool_keeps_5(tmp_path):
+    st = store(tmp_path, seed=False)
+    for i in range(8):
+        st.add_card({"id": f"rb-payment-{i}", "sig": f"payment|r|s{i}", "service": "payment", "cause": f"c{i}",
+                     "source": "manual", "created_at": AT})
+    client = TestClient(archive.create_app(st, None))
+    assert len(client.get("/reports/api/runbook", params={"service": "payment", "limit": 100}).json()["cards"]) == 8
+    sent = {}
+    runbook.search_runbook("payment", None, 50, fetch=lambda p: sent.update(p) or {"cards": []})
+    assert sent["limit"] == "5"

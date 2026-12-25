@@ -39,6 +39,7 @@ def search_runbook(service: str | None, keyword: str | None, limit: int = DEFAUL
     """서비스 이름과 검색어로 비슷한 사례 카드를 찾는다. 카드마다 Record 하나 (id: runbook-<카드 id>)."""
     if fetch is None and not url():
         return common.ToolOutput("error", "RunBook 주소(RUNBOOK_URL)가 정해지지 않아 조회하지 못했다", error_kind="config")
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), DEFAULT_LIMIT))  # AI 에게는 5장까지만 (API 상한 100 은 화면용)
     params = {k: v for k, v in {"service": service or "", "q": keyword or "", "limit": str(limit)}.items() if v}
     try:
         cards = (fetch or http_fetch)(params).get("cards") or []
