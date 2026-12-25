@@ -53,9 +53,9 @@ def test_search_ranks_by_service_and_keyword(tmp_path):
     assert st.search_runbook(service="kafka", keyword="lag") == []
 
 
-def run_events(decision="approved"):
-    alert = {"source": "watcher", "service": "checkout", "rule": "span_error_ratio", "value": "50.0%", "fired_at": AT}
-    diag = {"cause": "payment 가 Invalid token 으로 결제를 거절", "target": "payment", "confidence": "high",
+def run_events(decision="approved", value="50.0%", cause='payment 가 "Invalid token" 으로 결제를 거절 (03:18 부터 13건)'):
+    alert = {"source": "watcher", "service": "checkout", "rule": "span_error_ratio", "value": value, "fired_at": AT}
+    diag = {"cause": cause, "target": "payment", "confidence": "high",
             "evidence_ids": ["log-payment-1"], "chain": [], "timeline": [], "ruled_out": [], "checks": []}
     return [
         {"type": "alert_received", "alert": alert},
@@ -69,8 +69,8 @@ def run_events(decision="approved"):
 
 def test_card_from_approved_run():
     card = archive.runbook_card("run-001", AT, run_events())
-    assert card["id"] == f"run-{AT}/run-001" and card["source"] == "run-001"
-    assert card["service"] == "payment"
+    assert card["sig"] == "payment|span_error_ratio|invalid token" and card["source"] == "run-001"
+    assert card["service"] == "payment" and "50.0%" not in card["symptom"]
     assert "Invalid token" in card["cause"] and "checkout" in card["symptom"]
     assert "Invalid token" in card["how_to_check"]
     assert card["resolution"] == "paymentFailure 플래그 끄기"
@@ -93,6 +93,36 @@ def test_collector_saves_card_when_approved_run_finishes(tmp_path):
 
     archive.Collector(st, "http://agent", None, tmp_path, fetch=fetch).tick()
     assert [c["source"] for c in st.search_runbook(service="payment")] == ["run-001"]
+    assert st.card_of_run(f"{AT}/run-001")["service"] == "payment"
+
+
+def test_same_kind_adds_hit_not_card(tmp_path):
+    st = store(tmp_path, seed=False)
+    first, new1 = st.record_run(f"{AT}/run-001", archive.runbook_card("run-001", AT, run_events()))
+    later = "2026-12-25T04:04:52Z"
+    other = archive.runbook_card("run-007", later, run_events(value="33.3%", cause='payment가 gold 결제를 "Invalid token!" 으로 거절 (04:03~04:05, 7건)'))
+    second, new2 = st.record_run(f"{later}/run-007", other)
+    again, new3 = st.record_run(f"{later}/run-007", other)  # 같은 조사는 두 번 세지 않는다
+    assert (new1, new2, new3) == (True, False, False) and first == second == again
+    [card] = st.search_runbook()
+    assert card["hits"] == 2 and card["last_seen"] == later and card["source"] == "run-001"
+    db = archive.runbook_card("run-002", later, run_events(cause="astronomy-db 가 꺼짐", value="80%"))
+    db["service"], db["sig"] = "astronomy-db", "astronomy-db|span_error_ratio|"
+    assert st.record_run(f"{later}/run-002", db)[1] is True
+    assert len(st.search_runbook()) == 2
+
+
+def test_search_uses_normalized_text(tmp_path):
+    st = store(tmp_path, seed=False)
+    st.record_run(f"{AT}/run-001", archive.runbook_card("run-001", AT, run_events()))
+    assert st.search_runbook(keyword="INVALID-TOKEN")[0]["service"] == "payment"
+    assert st.search_runbook(keyword="50.0% 13") == []  # 숫자만으로는 맞지 않는다
+
+
+def test_norm_and_signature():
+    assert archive.norm("Invalid token! at 2026-12-25T03:19:17Z 33.3% id 9f8e7d6c5b4a") == "invalid token at id"
+    assert archive.signature_of('payment가 "Invalid token"으로 거절') == "invalid token"
+    assert archive.signature_of("원인 문구 없음") == ""
 
 
 def test_api_search(tmp_path):
@@ -138,4 +168,4 @@ def test_runbook_used_judgment():
 def test_api_card_by_id(tmp_path):
     client = TestClient(archive.create_app(store(tmp_path), None))
     assert client.get("/reports/api/runbook/seed-db-down").json()["source"] == "seed"
-    assert client.get("/reports/api/runbook/run-2026-12-25T03:19:17Z/run-001").status_code == 404
+    assert client.get(f"/reports/api/runbook/run/{AT}/run-001").status_code == 404
