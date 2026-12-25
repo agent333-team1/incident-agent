@@ -15,6 +15,7 @@
 
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -27,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 
 log = logging.getLogger("archive")
@@ -69,6 +70,7 @@ create table if not exists runbook_runs (  -- 조사마다 1행: 어느 카드�
 );
 """
 CARD_FIELDS = ("symptom", "cause", "confusable", "how_to_check", "resolution")
+EDITABLE = CARD_FIELDS  # 화면에서 사람이 고칠 수 있는 칸
 _NOISE = re.compile(r"\d{4}-\d\d-\d\dt[\d:.]+z?|\d\d:\d\d(:\d\d)?|\b[0-9a-f]{8,}\b|[\d.]+%?|[^\w\s]")
 _QUOTED = re.compile(r'["“”\'](.+?)["“”\']')
 
@@ -171,6 +173,34 @@ class Store:
         self.db.execute("insert into runbook_runs values (?,?,?)", (run_key, card_id, card["created_at"]))
         self.db.commit()
         return card_id, new
+
+    def update_card(self, card_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+        """사람이 카드 글을 고친다. 고칠 수 있는 칸은 EDITABLE 만 (키·횟수는 그대로)."""
+        changes = {k: str(v) for k, v in fields.items() if k in EDITABLE}
+        if changes:
+            self.db.execute(f"update runbook set {', '.join(f'{k}=?' for k in changes)} where id=?", [*changes.values(), card_id])
+            self.db.commit()
+        return self.get_card(card_id)
+
+    def delete_card(self, card_id: str) -> bool:
+        """카드와 그 카드로 이어진 조사 줄을 지운다. 조사 기록(runs) 자체는 남는다."""
+        self.db.execute("delete from runbook_runs where card_id=?", (card_id,))
+        gone = self.db.execute("delete from runbook where id=?", (card_id,)).rowcount
+        self.db.commit()
+        return bool(gone)
+
+    def new_card(self, fields: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+        """사람이 카드를 직접 만든다. 같은 키가 이미 있으면 (그 카드, False)."""
+        service, rule = str(fields.get("service") or ""), str(fields.get("rule") or "")
+        signature = norm(fields.get("signature") or "") or signature_of(str(fields.get("cause") or ""))
+        sig = f"{norm(service)}|{norm(rule)}|{signature}"
+        if (row := self.db.execute("select id from runbook where sig=?", (sig,)).fetchone()):
+            return self.get_card(row[0]), False
+        card_id = "rb-" + service + "-" + hashlib.sha1(sig.encode()).hexdigest()[:8]
+        at = datetime.now(UTC).isoformat()
+        self.add_card({**{k: fields.get(k) for k in EDITABLE}, "id": card_id, "sig": sig, "service": service, "rule": rule,
+                       "signature": signature, "source": "manual", "created_at": at})
+        return self.get_card(card_id), True
 
     def seed_runbook(self, path: str | Path) -> int:
         """사례 카드 파일(eval/case_cards.json 모양)을 넣는다. 이미 있는 카드는 건너뛴다. '_' 로 시작하는 칸은 설명이다."""
@@ -393,6 +423,43 @@ def create_app(store: Store, collector: Collector | None, interval: float = 30) 
         if not found:
             raise HTTPException(404, "없는 카드입니다")
         return found
+
+    def admin(key: str | None) -> None:
+        """쓰기 API 는 RUNBOOK_ADMIN_KEY 가 있을 때만 켜지고, X-Admin-Key 헤더가 같아야 한다."""
+        want = os.getenv("RUNBOOK_ADMIN_KEY", "")
+        if not want:
+            raise HTTPException(403, "RunBook 쓰기 API 가 꺼져 있습니다 (RUNBOOK_ADMIN_KEY 없음)")
+        if not key or not hmac.compare_digest(key.encode(), want.encode()):
+            raise HTTPException(401, "관리 키가 맞지 않습니다")
+
+    @app.post("/reports/api/runbook", status_code=201)
+    def runbook_create(fields: dict[str, Any] = Body(...), x_admin_key: str | None = Header(None)) -> dict[str, Any]:
+        """카드 직접 추가. 칸: service, rule, signature(없으면 cause 의 따옴표 문구), symptom, cause, confusable, how_to_check, resolution."""
+        admin(x_admin_key)
+        if not fields.get("service") or not fields.get("cause"):
+            raise HTTPException(422, "service 와 cause 는 꼭 있어야 합니다")
+        card, new = store.new_card(fields)
+        if not new:
+            raise HTTPException(409, f"같은 유형 카드가 이미 있습니다: {card['id']}")
+        return card
+
+    @app.patch("/reports/api/runbook/{card_id:path}")
+    def runbook_update(card_id: str, fields: dict[str, Any] = Body(...), x_admin_key: str | None = Header(None)) -> dict[str, Any]:
+        """카드 글 고치기. 고칠 수 있는 칸: symptom, cause, confusable, how_to_check, resolution."""
+        admin(x_admin_key)
+        if not store.get_card(card_id):
+            raise HTTPException(404, "없는 카드입니다")
+        if not set(fields) & set(EDITABLE):
+            raise HTTPException(422, f"고칠 수 있는 칸: {', '.join(EDITABLE)}")
+        return store.update_card(card_id, fields)
+
+    @app.delete("/reports/api/runbook/{card_id:path}")
+    def runbook_delete(card_id: str, x_admin_key: str | None = Header(None)) -> dict[str, Any]:
+        """카드 지우기 (이어진 조사 줄도 함께). 조사 기록은 남는다."""
+        admin(x_admin_key)
+        if not store.delete_card(card_id):
+            raise HTTPException(404, "없는 카드입니다")
+        return {"deleted": card_id}
 
     return app
 

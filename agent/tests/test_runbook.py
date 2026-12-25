@@ -188,3 +188,30 @@ def test_api_card_by_id(tmp_path):
 def test_prompt_mentions_runbook_lookup():
     text = (AGENT / "prompts" / "service.md").read_text(encoding="utf-8")
     assert "search_runbook" in text and "근거가 아니다" in text
+
+
+def test_write_api_off_without_admin_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("RUNBOOK_ADMIN_KEY", raising=False)
+    client = TestClient(archive.create_app(store(tmp_path), None))
+    assert client.delete("/reports/api/runbook/seed-db-down", headers={"X-Admin-Key": "x"}).status_code == 403
+    assert client.get("/reports/api/runbook/seed-db-down").status_code == 200
+
+
+def test_write_api_with_admin_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUNBOOK_ADMIN_KEY", "test-key")
+    st = store(tmp_path, seed=False)
+    st.record_run(f"{AT}/run-001", archive.runbook_card("run-001", AT, run_events()))
+    [card] = st.search_runbook()
+    client = TestClient(archive.create_app(st, None))
+    ok, bad = {"X-Admin-Key": "test-key"}, {"X-Admin-Key": "nope"}
+    path = f"/reports/api/runbook/{card['id']}"
+    assert client.patch(path, json={"resolution": "x"}, headers=bad).status_code == 401
+    assert client.patch(path, json={"hits": 9}, headers=ok).status_code == 422  # 횟수·키는 못 고친다
+    body = client.patch(path, json={"resolution": "paymentFailure 플래그 끄기"}, headers=ok).json()
+    assert body["resolution"] == "paymentFailure 플래그 끄기" and body["hits"] == 1
+    new = {"service": "astronomy-db", "rule": "span_error_ratio", "cause": 'DB 가 꺼져 "connection refused"', "resolution": "DB 되살리기"}
+    made = client.post("/reports/api/runbook", json=new, headers=ok)
+    assert made.status_code == 201 and made.json()["signature"] == "connection refused" and made.json()["source"] == "manual"
+    assert client.post("/reports/api/runbook", json=new, headers=ok).status_code == 409
+    assert client.delete(path, headers=ok).json() == {"deleted": card["id"]}
+    assert st.card_of_run(f"{AT}/run-001") is None and client.delete(path, headers=ok).status_code == 404
