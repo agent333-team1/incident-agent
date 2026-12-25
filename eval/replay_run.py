@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import io
 import json
+import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -102,6 +103,7 @@ def score(folder: Path) -> str:
 
 
 async def main(argv: list[str]) -> int:
+    os.environ.pop("RUNBOOK_URL", None)  # 재생 평가에서는 RunBook 을 끈다 (카드에 정답이 있다)
     p = argparse.ArgumentParser(description="녹화 재생으로 조사를 돌리고 바로 채점한다")
     p.add_argument("--split", choices=["test", "train", "all"], default="test")
     p.add_argument("--scenario")
