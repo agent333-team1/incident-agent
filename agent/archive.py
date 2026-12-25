@@ -7,7 +7,7 @@
               GET {FAULT_SWITCH_URL}/faults        → 켜져 있던 장애와 켠 시각을 기록 (조사에 장애 이름을 붙인다)
     저장할 때  정답지(eval/answers/<장애>.json)가 있으면 eval/grader.py 로 채점해 같이 저장
 
-    RunBook: RUNBOOK_SEED 의 사례 카드(증상, 원인, 확인 방법, 조치)를 넣어 두고 서비스 담당이 검색한다
+    승인된 조사가 끝나면 RunBook 카드(증상, 원인, 확인 방법, 조치)로도 저장한다 (첫 내용은 RUNBOOK_SEED 의 사례 카드)
 
 화면: /reports (목록, 상세). API: /reports/api/runs, /reports/api/runs/{key}, /reports/api/runbook?service=&q=
 실행: uvicorn archive:from_env --factory --port 8002
@@ -52,7 +52,7 @@ create table if not exists runs (
 );
 create table if not exists faults (fault text not null, on_at text not null, primary key (fault, on_at));
 create table if not exists runbook (
-  id text primary key,           -- seed-<장애>
+  id text primary key,           -- seed-<장애> 또는 run-<started_at>/<run_id>
   service text,                  -- 원인 프로그램 (모르면 빈 글자)
   symptom text, cause text, confusable text, how_to_check text, resolution text,
   source text not null,          -- seed 또는 run 번호
@@ -205,6 +205,24 @@ def grade(fault: str | None, events: list[dict[str, Any]], answers_dir: Path) ->
         return {"error": {"verdict": "unverifiable", "detail": f"{type(error).__name__}: {error}"}}
 
 
+def runbook_card(run_id: str, started_at: str, events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """승인받은 조사를 카드로 만든다. 원인을 정하지 못했거나 승인받지 못했으면 None."""
+    alert = next((e["alert"] for e in events if e.get("type") == "alert_received"), {})
+    diag = next((e["diagnosis"] for e in reversed(events) if e.get("type") == "analysis_done"), None)
+    approved = any(e.get("type") == "approval_decided" and e.get("decision") == "approved" for e in events)
+    if not diag or not approved:
+        return None
+    records = {r["id"]: r.get("summary", "") for e in events if e.get("type") == "tool_result" for r in e.get("records", [])}
+    proof = [records[i] for i in diag.get("evidence_ids", []) if records.get(i)][:2]
+    plan = next((e["plan"].get("title", "") for e in events if e.get("type") == "approval_requested"), "")
+    return {
+        "id": f"run-{started_at}/{run_id}", "service": diag.get("target") or "", "source": run_id,
+        "symptom": " ".join(str(alert.get(k) or "") for k in ("service", "rule", "value")).strip(),
+        "cause": diag.get("cause", ""), "confusable": "", "how_to_check": " / ".join(proof),
+        "resolution": plan, "created_at": started_at,
+    }
+
+
 class Collector:
     def __init__(self, store: Store, agent_url: str, fault_url: str | None, answers_dir: Path, fetch=get_json) -> None:
         self.store, self.agent_url, self.fault_url = store, agent_url.rstrip("/"), (fault_url or "").rstrip("/")
@@ -236,6 +254,9 @@ class Collector:
                 "grade": json.dumps(grade(fault, events, self.answers_dir), ensure_ascii=False) if fault else None,
                 "events": json.dumps(events, ensure_ascii=False), "saved_at": datetime.now(UTC).isoformat(),
             })
+            if item["status"] in FINAL and (card := runbook_card(item["run_id"], item["started_at"], events)):
+                self.store.add_card(card)
+                log.info("RunBook 카드 저장 %s", card["id"])
             changed += 1
             log.info("저장 %s (%s, 이벤트 %d개, 장애 %s)", key, item["status"], len(events), fault)
         return changed

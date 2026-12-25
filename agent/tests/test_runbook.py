@@ -53,6 +53,48 @@ def test_search_ranks_by_service_and_keyword(tmp_path):
     assert st.search_runbook(service="kafka", keyword="lag") == []
 
 
+def run_events(decision="approved"):
+    alert = {"source": "watcher", "service": "checkout", "rule": "span_error_ratio", "value": "50.0%", "fired_at": AT}
+    diag = {"cause": "payment 가 Invalid token 으로 결제를 거절", "target": "payment", "confidence": "high",
+            "evidence_ids": ["log-payment-1"], "chain": [], "timeline": [], "ruled_out": [], "checks": []}
+    return [
+        {"type": "alert_received", "alert": alert},
+        {"type": "tool_result", "records": [{"id": "log-payment-1", "summary": "payment: Payment request failed. Invalid token"}]},
+        {"type": "analysis_done", "diagnosis": diag, "retries": []},
+        {"type": "approval_requested", "round": 1, "plan": {"title": "paymentFailure 플래그 끄기"}},
+        {"type": "approval_decided", "round": 1, "decision": decision, "reason": ""},
+        {"type": "finished", "outcome": "recovered"},
+    ]
+
+
+def test_card_from_approved_run():
+    card = archive.runbook_card("run-001", AT, run_events())
+    assert card["id"] == f"run-{AT}/run-001" and card["source"] == "run-001"
+    assert card["service"] == "payment"
+    assert "Invalid token" in card["cause"] and "checkout" in card["symptom"]
+    assert "Invalid token" in card["how_to_check"]
+    assert card["resolution"] == "paymentFailure 플래그 끄기"
+
+
+def test_no_card_without_approval_or_cause():
+    assert archive.runbook_card("run-001", AT, run_events("rejected")) is None
+    uncertain = [e for e in run_events() if e["type"] != "analysis_done"]
+    assert archive.runbook_card("run-001", AT, uncertain) is None
+
+
+def test_collector_saves_card_when_approved_run_finishes(tmp_path):
+    st = store(tmp_path, seed=False)
+    runs = {"run-001": {"run_id": "run-001", "finished": True, "events": run_events()}}
+
+    def fetch(url):
+        if url.endswith("/investigations"):
+            return [{"run_id": "run-001", "started_at": AT, "status": "finished"}]
+        return runs[url.rsplit("/", 1)[1]]
+
+    archive.Collector(st, "http://agent", None, tmp_path, fetch=fetch).tick()
+    assert [c["source"] for c in st.search_runbook(service="payment")] == ["run-001"]
+
+
 def test_api_search(tmp_path):
     client = TestClient(archive.create_app(store(tmp_path), None))
     body = client.get("/reports/api/runbook", params={"service": "payment", "q": "Invalid token"}).json()
