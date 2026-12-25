@@ -25,6 +25,7 @@
 공유 서버의 장애 플래그를 켜는 스크립트라 돌리기 전에 서버 주인에게 확인받는다.
 """
 
+import gzip
 import json
 import os
 import shlex
@@ -207,6 +208,9 @@ def healthy(h: dict[str, dict]) -> bool:
     return all((v.get("error_ratio") or 0) < LIMIT_ERR and (v.get("p95_ms") or 0) < LIMIT_P95 for v in h.values())
 
 
+BIG = {"logs.json", "metrics.json", "traces.json"}  # 이 셋은 .json.gz 로 저장
+
+
 def main(argv: list[str]) -> int:
     scenario = argv[1]
     on_min = float(argv[2]) if len(argv) > 2 else 10
@@ -290,7 +294,11 @@ def main(argv: list[str]) -> int:
     files["capture.json"] = {"scenario": scenario, "began_at": iso(t_begin), "ended_at": iso(t_end),
                              "on_minutes": on_min, "base_minutes": base_min, "recovered": t_rec is not None, "counts": counts}
     for name, data in files.items():
-        (folder / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        text = json.dumps(data, ensure_ascii=False, indent=1)
+        if name in BIG:  # 큰 파일은 gzip 으로 (17묶음 106MB → 6MB). 읽는 쪽은 tools/replay.py read_json
+            (folder / f"{name}.gz").write_bytes(gzip.compress(text.encode("utf-8"), 9, mtime=0))
+        else:
+            (folder / name).write_text(text, encoding="utf-8")
     print(f"저장: {folder}\n{json.dumps(counts, ensure_ascii=False)}", flush=True)
     return 0 if t_rec else 2
 
