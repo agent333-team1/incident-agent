@@ -7,6 +7,7 @@
   culprit           근본 원인 서비스 (원인 불확실 시나리오는 null)
   traps             원인으로 지목하면 안 되는 서비스들 (모르면 null)
   expect_uncertain  핵심 기록을 지운 시나리오라 "원인 불확실"이 정답이면 true
+  owners            (선택) 원인을 찾아야 할 담당들 (service, dependency, infra). 없으면 모든 담당을 원인 기준으로 채점
 """
 
 import json
@@ -25,11 +26,17 @@ def read(path: str | Path) -> dict:
     return data
 
 
+AGENTS = ("service", "dependency", "infra")
+
+
 def to_answer(data: dict) -> Answer:
-    traps = data.get("traps")
+    traps, owners = data.get("traps"), data.get("owners")
+    if owners is not None and (unknown := [o for o in owners if o not in AGENTS]):
+        raise ValueError(f"{data['scenario']}: owners 에 모르는 담당이 있습니다: {', '.join(unknown)}")
     return Answer(scenario=data["scenario"], culprit=data.get("culprit"),
                   traps=tuple(traps) if traps is not None else None,
-                  expect_uncertain=bool(data.get("expect_uncertain", False)))
+                  expect_uncertain=bool(data.get("expect_uncertain", False)),
+                  owners=tuple(owners) if owners is not None else None)
 
 
 def load(scenario: str, folder: Path = ANSWERS_DIR) -> tuple[Answer, dict]:

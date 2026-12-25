@@ -30,12 +30,16 @@ class Answer:
     traps             함정으로 지목하면 안 되는 프로그램 이름들. None 이면 함정 정보가 없는 것이다 (함정 검사는 검증 불가).
                       함정이 프로그램 이름이 아닌 시나리오는 이 규칙으로는 판정할 수 없다 (판정 기준은 아직 정해지지 않음)
     expect_uncertain  핵심 기록을 지운 시나리오라서 "원인 불확실"이 정답이다
+    owners            원인을 찾아야 할 담당 AI 이름들 (service, dependency, infra). None 이면 정하지 않은 것이다.
+                      여기 없는 담당이 의심 원인 없이 보고하면 담당 AI 채점에서 n/a 로 본다 (eval/agent_grade.py).
+                      원인 서비스만으로는 정할 수 없어서 따로 둔다 (예: payment 파드 0개는 원인이 payment 지만 인프라 몫)
     """
 
     scenario: str
     culprit: str | None = None
     traps: tuple[str, ...] | None = None
     expect_uncertain: bool = False
+    owners: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if not self.scenario:
