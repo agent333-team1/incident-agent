@@ -95,6 +95,20 @@ def test_answer_file_reads_owners(tmp_path):
         answers.load("a", tmp_path)
 
 
+def test_agent_alias_counts_as_culprit():
+    db = Answer("db", culprit="astronomy-db", traps=("product-catalog",), aliases=("postgresql",))
+    assert check_agent([done("dependency", ("postgresql: 5432 연결 거부", "high"))], db, "dependency").verdict == "pass"
+    assert "함정" in check_agent([done("service", ("product-catalog: DB 연결 실패", "high"))], db, "service").detail
+
+
+def test_answer_file_reads_aliases(tmp_path):
+    base = {"scenario": "a", "flag": {}, "culprit": "x"}
+    (tmp_path / "a.json").write_text(json.dumps({**base, "aliases": ["y", "z"]}), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].aliases == ("y", "z")
+    (tmp_path / "a.json").write_text(json.dumps(base), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].aliases == ()
+
+
 def test_runs_save_and_load(tmp_path):
     ev = s.AgentStarted(at=AT, agent="service")
     snap = {"run_id": "run-001", "finished": False, "events": [ev.model_dump(mode="json")]}
