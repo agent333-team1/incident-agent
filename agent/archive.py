@@ -87,8 +87,10 @@ def signature_of(cause: str, proof: list[str] = ()) -> str:
     """대표 오류 문구. 원인 글의 따옴표 안 첫 문구 (예: "Invalid token" → invalid token).
     없으면 근거 기록에서 처음 보이는 흔한 오류 문구 (예: connection refused). 그것도 없으면 빈 글자."""
     found = _QUOTED.search(cause or "")
-    if found:
-        return norm(found.group(1))
+    if found:  # 따옴표 문구 안에 흔한 오류 문구가 있으면 그것만 (조사마다 문구 길이가 달라도 같은 키가 되게)
+        quoted = norm(found.group(1))
+        known = _ERRORS.search(quoted)
+        return known.group(0) if known else quoted
     hit = next((m for p in proof if (m := _ERRORS.search(norm(p)))), None)
     return hit.group(0) if hit else ""
 

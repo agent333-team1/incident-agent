@@ -123,6 +123,9 @@ def test_norm_and_signature():
     assert archive.norm("Invalid token! at 2026-12-25T03:19:17Z 33.3% id 9f8e7d6c5b4a") == "invalid token at id"
     assert archive.signature_of('payment가 "Invalid token"으로 거절') == "invalid token"
     assert archive.signature_of("원인 문구 없음") == ""
+    # 실제 ser9 두 조사: 따옴표 문구 길이가 달라도 같은 키
+    assert archive.signature_of('"Payment request failed. Invalid token"(gold)으로 거절') == "invalid token"
+    assert archive.signature_of('payment가 "custom failure 42" 로 거절') == "custom failure"
     proof = ["product-catalog: failed to query: dial tcp 10.0.0.5:5432: connect: Connection refused"]
     assert archive.signature_of("astronomy-db 가 꺼져 product-catalog 가 DB 에 못 붙음", proof) == "connection refused"
 
