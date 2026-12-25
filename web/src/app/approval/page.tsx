@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Btn, Card, DemoNote, ExampleBadge, LinkBtn, PageHead, PlanBox } from "@/components/ui";
 import { HoldButton, WaitTimer } from "@/components/HoldButton";
 import { NoRun, Waiting } from "@/components/RunState";
+import { RunbookResult, UsedRunbook } from "@/components/RunbookPanel";
 import { hm } from "@/lib/agent";
 import { useRun } from "@/lib/run";
 
@@ -106,6 +107,7 @@ export default function ApprovalPage() {
               </div>
             </>
           )}
+          <UsedRunbook />
 
           {decided ? (
             <div className="mt-6 rounded-md border border-slate-300 p-4 text-sm">
@@ -120,6 +122,11 @@ export default function ApprovalPage() {
                   <p className="text-slate-500">에이전트가 대안을 준비하는 중이에요…</p>
                 )}
               </div>
+              {decided.decision === "approved" && (
+                <div className="mt-4 border-t border-slate-200 pt-4">
+                  <RunbookResult />
+                </div>
+              )}
             </div>
           ) : (
             <>

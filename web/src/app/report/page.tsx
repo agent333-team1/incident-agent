@@ -5,6 +5,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useTypewriter } from "../investigate/typewriter";
 import { Btn, Card, ExampleBadge, PageHead } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
+import { RunbookResult } from "@/components/RunbookPanel";
 import { FOUND_BY_LABEL, collectRecords, hm, md } from "@/lib/agent";
 import { useRun } from "@/lib/run";
 
@@ -195,6 +196,9 @@ export default function ReportPage() {
             <Btn variant="outline" className="mt-3 w-full py-3">
               메신저로 공유
             </Btn>
+          </Card>
+          <Card title="RunBook">
+            <RunbookResult />
           </Card>
           <Card title="에이전트가 쓴 근거">
             <ul className="space-y-3 text-sm">
