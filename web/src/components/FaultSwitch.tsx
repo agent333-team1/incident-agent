@@ -94,7 +94,8 @@ export function FaultSwitch() {
         router.push("/investigate");
         return;
       }
-      setNotice("장애는 켜졌지만 새 조사 번호를 받지 못했어요. 아래 조사 목록을 확인해 주세요.");
+      // 버튼은 장애만 켠다. 조사는 감시 프로그램이 증상을 감지하면 시작한다 (이슈 #44)
+      setNotice("장애를 켰어요. 증상이 감지되면 조사가 자동으로 시작돼요. 보통 1~2분 걸리고, 아래 조사 목록에 나타나요.");
     } catch (e) {
       setError(`장애를 켜지 못했어요. ${message(e, "")}`);
     }
@@ -222,14 +223,14 @@ export function FaultSwitch() {
                   <Loader2 size={15} className="animate-spin" /> 켜는 중…
                 </span>
               ) : (
-                "장애 켜고 조사 시작"
+                "장애 켜기"
               )}
             </Btn>
           </span>
         </div>
       )}
       {notice && (
-        <p role="status" className="mt-4 text-sm text-amber-700">
+        <p role="status" className="mt-4 text-sm text-sky-700">
           {notice}
         </p>
       )}
