@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Btn, Card, DemoNote, LinkBtn, PageHead, PlanBox } from "@/components/ui";
+import { Btn, Card, DemoNote, ExampleBadge, LinkBtn, PageHead, PlanBox } from "@/components/ui";
 import { HoldButton, WaitTimer } from "@/components/HoldButton";
 import { NoRun, Waiting } from "@/components/RunState";
 import { hm } from "@/lib/agent";
@@ -86,7 +86,7 @@ export default function ApprovalPage() {
               <p className="text-slate-700">사유: “{firstRejected.reason || "사유 없음"}”</p>
             </div>
           )}
-          <h2 className="mb-4 text-xs font-bold">{request.round === 2 ? "대안 복구안" : "추천 복구안"}</h2>
+          <h2 className="mb-4 text-xs font-bold">{request.round === 2 ? "대안 복구안" : "추천 복구안"} {request.example && <ExampleBadge className="ml-1" />}</h2>
           <PlanBox
             title={request.plan.title}
             effect={request.plan.effect}

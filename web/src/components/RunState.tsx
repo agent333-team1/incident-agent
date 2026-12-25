@@ -3,18 +3,34 @@
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { useRun } from "@/lib/run";
-import { SeverityBadge } from "./ui";
+import { exampleParts } from "@/lib/agent";
+import { alertText } from "@/lib/alertText";
+import { ExampleBadge, SeverityBadge } from "./ui";
 
 /** 화면 제목: 지금 조사 중인 알림의 심각도와 이름 */
 export function RunTitle() {
   const { last } = useRun();
   const alert = last("alert_received")?.alert;
+  const text = alert && alertText(alert);
   const severity = last("router_decision")?.severity;
   return (
     <h1 className="mt-3 flex items-center gap-3 text-[28px] font-semibold tracking-tight">
       {severity && <SeverityBadge level={severity} />}
-      {alert ? `${alert.service} · ${alert.rule}` : "조사 정보를 기다리는 중"}
+      {text ? `${text.service} · ${text.what}` : "조사 정보를 기다리는 중"}
     </h1>
+  );
+}
+
+/** 이 조사에서 무엇이 예시인지 알려 준다. 서버가 붙인 표시(example)만 보므로, 진짜로 바뀐 단계는 저절로 빠진다 */
+export function ExampleNotice({ className = "" }: { className?: string }) {
+  const { events } = useRun();
+  const parts = exampleParts(events);
+  if (parts.length === 0) return null;
+  return (
+    <p className={`rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-6 text-slate-700 ${className}`}>
+      <ExampleBadge className="mr-2" />
+      <b className="text-amber-800">실제 조사 결과가 아닌 값이 섞여 있어요:</b> {parts.join(", ")}
+    </p>
   );
 }
 

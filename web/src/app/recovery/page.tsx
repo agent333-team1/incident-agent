@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
-import { Btn, Card, LinkBtn, PageHead } from "@/components/ui";
+import { Btn, Card, ExampleBadge, LinkBtn, PageHead } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
 import { type MetricChange, hm } from "@/lib/agent";
 import { useRun } from "@/lib/run";
@@ -172,6 +172,7 @@ export default function RecoveryPage() {
               <>
                 <Check size={20} strokeWidth={3} className="animate-fade-up text-emerald-600" />
                 지표 정상 · 복구 완료
+                {checked.example && <ExampleBadge />}
               </>
             ) : (
               <>

@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, Check, ChevronDown, Loader2 } from "lucide-react";
-import { NoRun, RunTitle, Waiting } from "@/components/RunState";
+import { ExampleNotice, NoRun, RunTitle, Waiting } from "@/components/RunState";
+import { TriggerTag } from "@/components/TriggerTag";
+import { ExampleBadge } from "@/components/ui";
 import {
   AGENT_LABEL,
   type AgentEvent,
@@ -13,7 +15,10 @@ import {
   CONFIDENCE_LABEL,
   hm,
   hms,
+  md,
 } from "@/lib/agent";
+import { alertText, serviceText } from "@/lib/alertText";
+import { easyWords, plainResult } from "@/lib/plainText";
 import { useRun } from "@/lib/run";
 import { ResultViz } from "./viz";
 import { CauseList, Chat, CONFIDENCE_WIDTH, topCause } from "./warroom";
@@ -40,16 +45,18 @@ const COLOR: Record<Who, { dot: string; text: string; chip: string; name: string
   extra: { dot: "bg-amber-500", text: "text-amber-700", chip: "bg-amber-50 text-amber-700", name: "추가 확인" },
 };
 
-type Result = { summary: string; records: AgentRecord[]; chart: Chart | null };
+/** text 는 쉬운 문장, summary 는 서버가 준 원문 */
+type Result = { text: string; summary: string; records: AgentRecord[]; chart: Chart | null };
 
 /** 조사 흐름의 한 줄 */
-type Item =
+type Item = { example?: boolean } & (
   | { kind: "router"; key: string; at: string; who: "router"; text: string }
-  | { kind: "step"; key: string; at: string; who: AgentName; thought: string; tool: string; result?: Result }
+  | { kind: "step"; key: string; at: string; who: AgentName; thought: string; name: string; tool: string; result?: Result }
   | { kind: "extra"; key: string; at: string; who: "extra"; title: string; summary?: string }
   | { kind: "done"; key: string; at: string; who: AgentName; conclusion: string; unknowns: string[] }
   | { kind: "retry"; key: string; at: string; who: "commander"; agent: AgentName; round: number; question: string }
-  | { kind: "verdict"; key: string; at: string; who: "commander"; text: string; uncertain: boolean };
+  | { kind: "verdict"; key: string; at: string; who: "commander"; text: string; uncertain: boolean }
+);
 
 /** 전체 보기에서 묶는 단계: 분류 → 조사 → 정리·결론 */
 const PHASES = [
@@ -77,25 +84,25 @@ function timeline(events: AgentEvent[]): Item[] {
   for (const e of events) {
     const key = String(e.seq);
     if (e.type === "router_decision") {
-      items.push({ kind: "router", key, at: e.at, who: "router", text: `${e.severity}로 분류하고 담당 ${e.agents.length}명에게 보냈어요` });
+      items.push({ example: e.example, kind: "router", key, at: e.at, who: "router", text: `${e.severity}로 분류하고 담당 ${e.agents.length}명에게 보냈어요` });
     } else if (e.type === "tool_call") {
-      items.push({ kind: "step", key: e.call_id, at: e.at, who: e.agent, thought: e.thought, tool: toolText(e.tool, e.args) });
+      items.push({ example: e.example, kind: "step", key: e.call_id, at: e.at, who: e.agent, thought: easyWords(e.thought), name: e.tool, tool: toolText(e.tool, e.args) });
     } else if (e.type === "tool_result") {
       const step = items.find((i) => i.kind === "step" && i.key === e.call_id);
-      if (step?.kind === "step") step.result = { summary: e.summary, records: e.records, chart: e.chart };
+      if (step?.kind === "step") step.result = { text: plainResult(step.name, e.summary, e.records), summary: e.summary, records: e.records, chart: e.chart };
     } else if (e.type === "extra_check_started") {
-      items.push({ kind: "extra", key: `x-${e.check_id}`, at: e.at, who: "extra", title: e.title });
+      items.push({ example: e.example, kind: "extra", key: `x-${e.check_id}`, at: e.at, who: "extra", title: e.title });
     } else if (e.type === "extra_check_done") {
       const x = items.find((i) => i.kind === "extra" && i.key === `x-${e.check_id}`);
       if (x?.kind === "extra") x.summary = e.summary;
     } else if (e.type === "agent_done") {
-      items.push({ kind: "done", key, at: e.at, who: e.report.agent, conclusion: e.report.conclusion, unknowns: e.report.unknowns });
+      items.push({ example: e.example, kind: "done", key, at: e.at, who: e.report.agent, conclusion: easyWords(e.report.conclusion), unknowns: e.report.unknowns.map(easyWords) });
     } else if (e.type === "retry_requested") {
-      items.push({ kind: "retry", key, at: e.at, who: "commander", agent: e.agent, round: e.round, question: e.question });
+      items.push({ example: e.example, kind: "retry", key, at: e.at, who: "commander", agent: e.agent, round: e.round, question: easyWords(e.question) });
     } else if (e.type === "analysis_done") {
-      items.push({ kind: "verdict", key, at: e.at, who: "commander", text: `원인은 "${e.diagnosis.cause}"로 정리했어요`, uncertain: false });
+      items.push({ example: e.example, kind: "verdict", key, at: e.at, who: "commander", text: `원인은 "${easyWords(e.diagnosis.cause)}"로 정리했어요`, uncertain: false });
     } else if (e.type === "cause_uncertain") {
-      items.push({ kind: "verdict", key, at: e.at, who: "commander", text: "근거가 부족해 원인을 지어내지 않고 사람에게 넘겨요", uncertain: true });
+      items.push({ example: e.example, kind: "verdict", key, at: e.at, who: "commander", text: "근거가 부족해 원인을 지어내지 않고 사람에게 넘겨요", uncertain: true });
     }
   }
   return items;
@@ -135,6 +142,19 @@ function StatusText({ status }: { status: Status }) {
   return <span className="text-xs font-medium text-slate-400">대기</span>;
 }
 
+/** 에이전트가 실제로 읽은 원문: 결과 문장, 조회 명령, 기록 ID */
+function Original({ tool, result }: { tool: string; result: Result }) {
+  return (
+    <div className="mt-1 space-y-2 break-all text-[11px] leading-5 text-slate-500">
+      <p>{result.summary}</p>
+      <p className="font-mono text-slate-400">{tool}</p>
+      {result.records.length > 0 && (
+        <p className="font-mono text-[10.5px] text-slate-400">기록 ID: {result.records.map((r) => r.id).join(", ")}</p>
+      )}
+    </div>
+  );
+}
+
 function Row({ item }: { item: Item }) {
   const c = COLOR[item.who];
   const running = (item.kind === "step" && !item.result) || (item.kind === "extra" && !item.summary);
@@ -149,6 +169,7 @@ function Row({ item }: { item: Item }) {
         <span className={`h-2.5 w-2.5 rounded-full ${c.dot} ${running ? "animate-pulse" : ""}`} />
       </span>
       <div className="min-w-0 text-sm">
+        {item.example && <ExampleBadge className="mb-1" />}
         {item.kind === "router" && (
           <p className="leading-6">
             <b className={c.text}>{c.name}</b> {item.text}
@@ -160,26 +181,19 @@ function Row({ item }: { item: Item }) {
             <p className="leading-6">
               <b className={c.text}>{c.name}</b> {item.thought}
             </p>
-            <p className={`mt-0.5 break-all font-mono text-[11px] ${running ? "text-amber-700" : "text-slate-400"}`}>
-              {running ? "⟳ " : ""}
-              {item.tool}
-              {running && " 실행 중"}
-            </p>
+            {running && <p className="mt-0.5 text-[11px] text-amber-700">⟳ 기록 확인 중</p>}
             {item.result && (
               <div className="animate-fade-up mt-2.5 max-w-[560px] rounded-lg border border-slate-200 bg-white px-3.5 py-3">
-                <p className="text-[13px] font-semibold text-slate-900">{item.result.summary}</p>
+                <p className="text-[13px] font-semibold text-slate-900">{item.result.text}</p>
                 {item.result.chart && (
                   <div className="mt-2">
                     <ResultViz viz={item.result.chart} />
                   </div>
                 )}
-                {item.result.records.length > 0 ? (
-                  <p className="mt-2 break-all font-mono text-[10.5px] text-slate-400">
-                    기록 ID: {item.result.records.map((r) => r.id).join(", ")}
-                  </p>
-                ) : (
-                  <p className="mt-2 text-[11px] text-amber-700">기록 없음 · 정상이 아니라 확인하지 못한 것</p>
-                )}
+                <details className="mt-2 text-[11px] text-slate-400">
+                  <summary className="cursor-pointer hover:text-slate-600">원문 보기</summary>
+                  <Original tool={item.tool} result={item.result} />
+                </details>
               </div>
             )}
           </>
@@ -249,6 +263,7 @@ function CompactRow({ item }: { item: Item }) {
       <li className={`animate-fade-up mx-3 my-1 rounded-lg px-4 py-3 text-sm ${item.uncertain ? "bg-amber-50 text-amber-900" : "bg-slate-900 text-white"}`}>
         <span className="mr-2 text-[11px] font-semibold opacity-60">지휘관 결론</span>
         <b className="font-semibold">{item.text}</b>
+        {item.example && <ExampleBadge className="ml-2" />}
       </li>
     );
   }
@@ -258,7 +273,7 @@ function CompactRow({ item }: { item: Item }) {
   if (item.kind === "router") main = item.text;
   if (item.kind === "step") {
     main = item.thought;
-    sub = item.result ? item.result.summary : null;
+    sub = item.result ? item.result.text : null;
   }
   if (item.kind === "extra") {
     main = `${item.title} 여부 확인`;
@@ -288,6 +303,7 @@ function CompactRow({ item }: { item: Item }) {
           <span className="block leading-6 text-slate-700">
             {item.kind === "done" && <span className="mr-1.5 text-[11px] font-semibold text-slate-400">정리</span>}
             {main}
+            {item.example && <ExampleBadge className="ml-2" />}
           </span>
           {running ? (
             <span className="mt-0.5 flex items-center gap-1.5 text-xs text-amber-700">
@@ -309,19 +325,13 @@ function CompactRow({ item }: { item: Item }) {
       </button>
       {open && item.kind === "step" && item.result && (
         <div className="animate-fade-up mb-2 ml-[163px] mr-3 rounded-lg border border-slate-200 px-3.5 py-3">
-          <p className="break-all font-mono text-[11px] text-slate-400">{item.tool}</p>
           {item.result.chart && (
-            <div className="mt-2 max-w-[480px]">
+            <div className="mb-3 max-w-[480px]">
               <ResultViz viz={item.result.chart} />
             </div>
           )}
-          {item.result.records.length > 0 ? (
-            <p className="mt-2 break-all font-mono text-[10.5px] text-slate-400">
-              기록 ID: {item.result.records.map((r) => r.id).join(", ")}
-            </p>
-          ) : (
-            <p className="mt-2 text-[11px] text-amber-700">기록 없음 · 정상이 아니라 확인하지 못한 것</p>
-          )}
+          <p className="text-[11px] font-semibold text-slate-400">원문</p>
+          <Original tool={item.tool} result={item.result} />
         </div>
       )}
     </li>
@@ -386,10 +396,11 @@ export default function InvestigatePage() {
     const started = events.findLast((e) => e.type === "agent_started" && e.agent === name);
     const done = events.findLast((e) => e.type === "agent_done" && e.report.agent === name);
     const status: Status = !started ? "대기" : done && done.seq > started.seq ? "완료" : "조사 중…";
-    return { name, status };
+    return { name, status, example: started?.example };
   });
   const extras = all("extra_check_started").map((s) => ({
     id: s.check_id,
+    example: s.example,
     title: s.title,
     status: (all("extra_check_done").some((d) => d.check_id === s.check_id) ? "완료" : "조사 중…") as Status,
   }));
@@ -401,9 +412,9 @@ export default function InvestigatePage() {
   // 지휘관이 원인을 정했으면 그 결론을, 아니면 담당 보고 중 가장 확신 높은 후보를 보여 준다
   const top = topCause(events);
   const lead = analysis
-    ? { cause: analysis.diagnosis.cause, confidence: analysis.diagnosis.confidence, by: "지휘관 결론" }
+    ? { cause: analysis.diagnosis.cause, confidence: analysis.diagnosis.confidence, by: "지휘관 결론", example: analysis.example }
     : top?.confidence
-      ? { cause: top.cause, confidence: top.confidence, by: `${AGENT_LABEL[top.by]} 보고` }
+      ? { cause: top.cause, confidence: top.confidence, by: `${AGENT_LABEL[top.by]} 보고`, example: top.example }
       : undefined;
   const next = analysis ? "/analysis" : uncertain ? "/analysis/uncertain" : null;
   const excluded = ALL_AGENTS.filter((a) => !router.agents.includes(a));
@@ -414,7 +425,7 @@ export default function InvestigatePage() {
   const clock = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
 
   const commanderText = analysis
-    ? `근거가 모였어요. 원인은 "${analysis.diagnosis.cause}"로 정리했어요.`
+    ? `근거가 모였어요. 원인은 "${easyWords(analysis.diagnosis.cause)}"로 정리했어요.`
     : uncertain
       ? "재조사를 해도 근거가 부족해요. 원인을 지어내지 않고 사람에게 넘길게요."
       : retries.length > 0
@@ -448,21 +459,24 @@ export default function InvestigatePage() {
         )}
       </div>
 
+      <ExampleNotice />
+
       {/* 요약 칸 4개 */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[1.35fr_1fr_1.2fr_1fr]">
-        <Card title="알림">
+        <Card title="알림 (증상이 보인 곳)">
           {alert ? (
             <>
-              <p className="mt-2 truncate text-[15px] font-semibold">
-                {alert.alert.service} · {alert.alert.rule}
-              </p>
-              <p
-                className={`mt-2 text-4xl font-bold tracking-tight ${router.severity === "P1" ? "text-red-600" : "text-slate-900"}`}
-              >
-                {alert.alert.value}
-              </p>
+              <p className="mt-2 text-[15px] font-semibold">{alertText(alert.alert).service}</p>
+              <p className="mt-0.5 text-sm text-slate-600">{alertText(alert.alert).what}</p>
+              {alertText(alert.alert).value && (
+                <p
+                  className={`mt-2 text-4xl font-bold tracking-tight ${router.severity === "P1" ? "text-red-600" : "text-slate-900"}`}
+                >
+                  {alertText(alert.alert).value}
+                </p>
+              )}
               <p className="mt-2 text-xs text-slate-400">
-                {alert.alert.source} · {hm(alert.alert.fired_at)} 발생
+                <TriggerTag source={alert.alert.source} /> {md(alert.alert.fired_at)} {hm(alert.alert.fired_at)} 발생 {alert.example && <ExampleBadge />}
               </p>
             </>
           ) : (
@@ -492,7 +506,7 @@ export default function InvestigatePage() {
         <Card title={analysis ? "원인 (지휘관 결론)" : "유력 원인"}>
           {lead ? (
             <>
-              <p className="mt-2 line-clamp-2 text-[15px] font-semibold leading-6">{lead.cause}</p>
+              <p className="mt-2 line-clamp-2 text-[15px] font-semibold leading-6">{easyWords(lead.cause)}</p>
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
                 <div
                   className={`h-full rounded-full transition-[width] duration-700 ${
@@ -502,7 +516,7 @@ export default function InvestigatePage() {
                 />
               </div>
               <p className="mt-2 text-xs text-slate-400">
-                확신 {CONFIDENCE_LABEL[lead.confidence]} · {lead.by}
+                확신 {CONFIDENCE_LABEL[lead.confidence]} · {lead.by} {lead.example && <ExampleBadge />}
               </p>
             </>
           ) : (
@@ -517,6 +531,7 @@ export default function InvestigatePage() {
                 <span className="flex items-center gap-2">
                   <span className={`h-2 w-2 rounded-full ${COLOR[a.name].dot}`} />
                   {COLOR[a.name].name}
+                  {a.example && <ExampleBadge />}
                 </span>
                 <StatusText status={a.status} />
               </li>
@@ -526,6 +541,7 @@ export default function InvestigatePage() {
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
                   <span className="truncate">{x.title}</span>
+                  {x.example && <ExampleBadge />}
                 </span>
                 <StatusText status={x.status} />
               </li>
@@ -608,12 +624,13 @@ export default function InvestigatePage() {
           title="Router 판단"
           right={
             <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600">
+              {router.example && <ExampleBadge />}
               <Check size={12} strokeWidth={3} />
               완료
             </span>
           }
         >
-          <p className="mt-3 text-sm leading-6 text-slate-700">{router.thought}</p>
+          <p className="mt-3 text-sm leading-6 text-slate-700">{easyWords(router.thought)}</p>
           <dl className="mt-4 grid grid-cols-[88px_1fr] gap-y-2.5 text-sm">
             <dt className="text-slate-400">심각도</dt>
             <dd>
@@ -633,7 +650,7 @@ export default function InvestigatePage() {
             </dd>
             <dt className="text-slate-400">조사 범위</dt>
             <dd>
-              {hm(router.scope.start)} ~ {hm(router.scope.end)} · {router.scope.targets.join(" · ")}
+              {md(router.scope.start)} {hm(router.scope.start)} ~ {hm(router.scope.end)} · {router.scope.targets.map(serviceText).join(" · ")}
             </dd>
           </dl>
         </Card>
@@ -646,7 +663,9 @@ export default function InvestigatePage() {
               {router.similar_incidents.map((p) => (
                 <li key={p.id} className="rounded-lg border border-slate-200 p-4 text-sm">
                   <div className="flex items-start justify-between gap-2">
-                    <b>{p.title}</b>
+                    <b>
+                      {p.title} {router.example && <ExampleBadge className="ml-1" />}
+                    </b>
                     <span className="shrink-0 font-mono text-[11px] text-slate-400">{p.id}</span>
                   </div>
                   <dl className="mt-2 grid grid-cols-[64px_1fr] gap-y-1.5">

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { RunTitle } from "./RunState";
+import { ExampleNotice, RunTitle } from "./RunState";
 
 export function PageHead({
   eyebrow,
@@ -18,7 +18,20 @@ export function PageHead({
       </p>
       <RunTitle />
       <p className="mt-2 text-[15px] text-slate-500">{sub}</p>
+      <ExampleNotice className="mt-4" />
     </div>
+  );
+}
+
+/** 실제 조사 결과가 아니라 미리 써 둔 예시라는 표시 */
+export function ExampleBadge({ className = "" }: { className?: string }) {
+  return (
+    <span
+      title="실제 조사 결과가 아니라 미리 써 둔 예시예요"
+      className={`inline-block shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[11px] font-medium leading-4 text-amber-800 no-underline ${className}`}
+    >
+      예시
+    </span>
   );
 }
 

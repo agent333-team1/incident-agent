@@ -10,9 +10,12 @@ import {
   type InvestigationSummary,
   type Outcome,
   hm,
+  md,
   listInvestigations,
 } from "@/lib/agent";
+import { alertText } from "@/lib/alertText";
 import { useRun } from "@/lib/run";
+import { TriggerTag } from "./TriggerTag";
 
 const REFRESH_MS = 5000;
 
@@ -97,9 +100,6 @@ export function InvestigationList() {
   };
 
   const waiting = items?.filter((i) => i.status === "waiting_approval").length ?? 0;
-  // '자동 감지 / 직접 시작'은 서버가 trigger 를 줄 때만 보여 준다 (#16 에서는 아직 없음)
-  const showTrigger = items?.some((i) => i.trigger) ?? false;
-  const cols = showTrigger ? 5 : 4;
 
   return (
     <section className="mt-8 rounded-lg border border-slate-200 bg-white p-7">
@@ -115,7 +115,8 @@ export function InvestigationList() {
         </span>
       </div>
       <p className="mt-1 text-sm text-slate-500">
-        감시 프로그램이 자동으로 시작한 조사와 직접 시작한 조사가 모두 여기에 보인다.
+        <TriggerTag source="prometheus" /> 는 감시 프로그램이 이상을 발견해 저절로 시작한 조사,{" "}
+        <TriggerTag source="manual" /> 은 사람이 버튼을 눌러 시작한 조사입니다.
       </p>
 
       {example && (
@@ -130,8 +131,8 @@ export function InvestigationList() {
         <thead>
           <tr className="border-b border-slate-200 text-slate-500">
             <th className="px-3 py-3 font-medium">시각</th>
-            <th className="px-3 py-3 font-medium">알림</th>
-            {showTrigger && <th className="px-3 py-3 font-medium">시작</th>}
+            <th className="px-3 py-3 font-medium">알림 (증상이 보인 곳)</th>
+            <th className="px-3 py-3 font-medium">시작 방법</th>
             <th className="px-3 py-3 font-medium">상태</th>
             <th className="px-3 py-3 font-medium">
               <span className="sr-only">열기</span>
@@ -141,14 +142,14 @@ export function InvestigationList() {
         <tbody>
           {items === null && !error && (
             <tr>
-              <td colSpan={cols} className="px-3 py-6 text-center text-slate-400">
+              <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
                 불러오는 중…
               </td>
             </tr>
           )}
           {items?.length === 0 && (
             <tr>
-              <td colSpan={cols} className="px-3 py-6 text-center text-slate-400">
+              <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
                 아직 조사가 없어요
               </td>
             </tr>
@@ -156,6 +157,7 @@ export function InvestigationList() {
           {items?.map((item) => {
             const current = item.run_id === runId;
             const urgent = item.status === "waiting_approval";
+            const text = alertText(item.alert);
             return (
               <tr
                 key={item.run_id}
@@ -164,19 +166,18 @@ export function InvestigationList() {
                 }`}
               >
                 <td className="px-3 py-4 tabular-nums text-slate-600">
+                  <span className="block whitespace-nowrap text-xs text-slate-500">{md(item.started_at)}</span>
                   {hm(item.started_at)}
                   <span className="block font-mono text-[11px] text-slate-400">{item.run_id}</span>
                 </td>
                 <td className="px-3 py-4">
-                  <span className="font-medium">{item.alert.service}</span>
-                  <span className="text-slate-500"> · {item.alert.rule}</span>
-                  <span className="ml-2 tabular-nums text-slate-400">{item.alert.value}</span>
+                  <span className="font-medium">{text.service}</span>
+                  <span className="text-slate-500"> · {text.what}</span>
+                  <span className="ml-2 tabular-nums text-slate-400">{text.value}</span>
                 </td>
-                {showTrigger && (
-                  <td className="px-3 py-4 text-slate-500">
-                    {item.trigger === "watcher" ? "자동 감지" : item.trigger === "manual" ? "직접 시작" : "—"}
-                  </td>
-                )}
+                <td className="px-3 py-4">
+                  <TriggerTag source={item.alert.source} />
+                </td>
                 <td className="px-3 py-4">
                   <StatusLabel item={item} />
                 </td>
