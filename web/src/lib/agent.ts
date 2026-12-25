@@ -82,7 +82,8 @@ export type Alert = { source: string; service: string; rule: string; value: stri
 
 export type PastIncident = { id: string; title: string; symptom: string; cause: string; fix: string };
 
-type Base = { seq: number; run_id: string; at: string };
+/** example 이 true 면 실제 조사 결과가 아니라 서버에 미리 써 둔 예시다 (agent/fake.py) */
+type Base = { seq: number; run_id: string; at: string; example?: boolean };
 
 export type AgentEvent = Base &
   (
@@ -167,11 +168,42 @@ export function statusUrl(runId: string) {
   return `${API_BASE}/status/${encodeURIComponent(runId)}`;
 }
 
+// ---- 조사 목록 ----
+// 감시 프로그램(#10)이 자동으로 시작한 조사도 화면에서 보려고 이슈 #12 에서 요청한 창구.
+// 아직 서버에 없어서, 서버가 404 를 주면 예시 목록(fakeInvestigations.ts)을 대신 보여 준다.
+// 창구가 생기면 이 파일은 고치지 않아도 진짜 목록으로 바뀐다.
+
+export type InvestigationStatus = "running" | "waiting_approval" | "finished";
+export type Outcome = EventOf<"finished">["outcome"];
+
+export type InvestigationSummary = {
+  run_id: string;
+  alert: Alert;
+  started_at: string;
+  status: InvestigationStatus;
+  outcome: Outcome | null;
+};
+
+export async function listInvestigations(): Promise<{ items: InvestigationSummary[]; example: boolean }> {
+  const res = await fetch(`${API_BASE}/investigations`, { cache: "no-store" });
+  if (res.status === 404 || res.status === 405) {
+    const { exampleInvestigations } = await import("./fakeInvestigations");
+    return { items: exampleInvestigations(), example: true };
+  }
+  if (!res.ok) throw new ApiError(res.status, `조사 목록을 불러오지 못했어요 (${res.status})`);
+  return { items: (await res.json()) as InvestigationSummary[], example: false };
+}
+
 // ---- 시각 표시 ----
 
 /** "2026-12-17T14:07:00+09:00" → "14:07" (보는 사람의 시간대) */
 export function hm(iso: string) {
   return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** "2026-12-17T14:07:00+09:00" → "12월 17일" (보는 사람의 시간대) */
+export function md(iso: string) {
+  return new Date(iso).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
 }
 
 /** "2026-12-17T14:07:06+09:00" → "14:07:06" */
@@ -193,4 +225,32 @@ export function collectRecords(events: AgentEvent[]) {
     }
   }
   return map;
+}
+
+/** 예시(example) 이벤트에 실려 온 기록의 id. 근거 옆에 "예시" 를 붙일 때 쓴다 */
+export function exampleRecordIds(events: AgentEvent[]) {
+  return new Set(
+    events.flatMap((e) => (e.example && (e.type === "tool_result" || e.type === "extra_check_done") ? e.records.map((r) => r.id) : [])),
+  );
+}
+
+/** 답이 예시인 재조사 회차 (1, 2) */
+export function exampleRounds(events: AgentEvent[]) {
+  return new Set(events.flatMap((e) => (e.example && e.type === "agent_started" && e.round > 0 ? [e.round] : [])));
+}
+
+/** 이 조사에서 예시로 채워진 것들의 이름. 하나도 없으면 빈 배열 */
+export function exampleParts(events: AgentEvent[]) {
+  const parts = new Set<string>();
+  for (const e of events) {
+    if (!e.example) continue;
+    if (e.type === "alert_received") parts.add("알림");
+    else if (e.type === "router_decision") parts.add("Router 판단").add("비슷한 과거 장애");
+    else if (e.type === "agent_started") parts.add(e.round > 0 ? `재조사 ${e.round}회 답` : AGENT_LABEL[e.agent]);
+    else if (e.type === "extra_check_started") parts.add("추가 확인");
+    else if (e.type === "analysis_done" || e.type === "cause_uncertain") parts.add("지휘관 결론");
+    else if (e.type === "approval_requested") parts.add("복구안");
+    else if (e.type === "recovery_checked") parts.add("복구 실행과 지표");
+  }
+  return [...parts];
 }

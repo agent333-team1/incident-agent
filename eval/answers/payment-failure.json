@@ -1,20 +1,11 @@
 {
   "scenario": "payment-failure",
   "description": "결제 서비스가 요청 일부를 실패시킨다. 손님에게는 주문(checkout) 실패로 보인다.",
-  "flag": {
-    "name": "paymentFailure",
-    "on": "50%",
-    "off": "off"
-  },
+  "flag": {"name": "paymentFailure", "on": "50%", "off": "off"},
   "culprit": "payment",
-  "traps": [
-    "checkout"
-  ],
+  "traps": ["checkout"],
   "expect_uncertain": false,
-  "watch": [
-    "payment",
-    "checkout",
-    "frontend"
-  ],
+  "owners": ["service", "dependency"],
+  "watch": ["payment", "checkout", "frontend"],
   "observed": "payment·checkout 에러율 40~67%, Invalid token."
 }

@@ -16,11 +16,9 @@ type Rec = {
   excluded?: boolean;
 };
 
+// 아직 저장된 진짜 기록이 없어 예시 한 건만 둔다. 조사 기록 보관소(이슈 #31)가 생기면 거기서 읽어 온 기록으로 바꾼다
 const INITIAL: Rec[] = [
-  { id: 1, sev: "P1", title: "주문 DB 디스크 가득 참", cause: "db-1 디스크 가득 참", fix: "오래된 로그 정리", symptom: "주문 API 5xx 급증, DB 쓰기 실패", not: "트래픽 급증", result: "정상 확인", prevent: "로그 보관 기간 정리" },
-  { id: 2, sev: "P1", title: "배포 직후 결제 화면 오류", cause: "배포한 코드의 오류", fix: "배포 롤백", symptom: "배포 5분 뒤 5xx 급증", not: "DB 디스크", result: "정상 확인", prevent: "배포 전 스모크 테스트" },
-  { id: 3, sev: "P2", title: "결제 응답 지연", cause: "외부 결제 API 장애", fix: "우회 경로로 전환", symptom: "결제 응답 시간 급증", not: "서버 CPU", result: "정상 확인", prevent: "타임아웃·우회 경로 점검" },
-  { id: 4, sev: "P2", title: "로그인 실패 급증", cause: "인증서 만료", fix: "인증서 갱신", symptom: "로그인 요청 실패 급증", not: "배포", result: "정상 확인", prevent: "만료 알림 추가", excluded: true },
+  { id: 1, sev: "P2", title: "결제 응답 지연", cause: "외부 결제 API 장애", fix: "우회 경로로 전환", symptom: "결제 응답 시간 급증", not: "서버 CPU", result: "정상 확인", prevent: "타임아웃·우회 경로 점검" },
 ];
 
 function Hl({ text, q }: { text: string; q: string }) {
@@ -53,14 +51,18 @@ export default function HistoryPage() {
     <div>
       <h1 className="text-3xl font-bold">과거 장애 기록</h1>
       <p className="mt-3 text-sm text-slate-600">
-        확정한 보고서가 여기에 쌓이고, 새 장애가 나면 ② 조사에서 비슷한 기록을 자동으로 찾아 쓴다
+        확정한 보고서가 여기에 쌓이고, 새 장애가 나면 ② 조사에서 비슷한 기록을 자동으로 찾아 쓸 예정이다
+      </p>
+      <p className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-5 py-4 text-sm leading-6 text-slate-700">
+        <b className="text-amber-800">아래 기록은 실제 장애가 아닌 예시예요.</b> 조사 결과를 저장하는 기능이 연결되면 진짜 기록으로
+        바뀌어요.
       </p>
 
       <Card title="증상으로 찾기" className="mt-6">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="예: 주문이 안 되고 DB 쓰기 오류가 난다"
+          placeholder="예: 결제 응답"
           className="w-full rounded-md border border-slate-400 px-4 py-2.5 text-sm"
         />
       </Card>
@@ -88,6 +90,7 @@ export default function HistoryPage() {
                     {r.sev}
                   </span>
                   <b><Hl text={r.title} q={q} /></b>
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">예시</span>
                   <span className="ml-auto text-xs text-slate-600">[예시 날짜]</span>
                 </div>
                 <p className="mt-2 text-slate-700">

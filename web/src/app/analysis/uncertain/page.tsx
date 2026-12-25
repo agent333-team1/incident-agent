@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Btn, Card, PageHead, Pill } from "@/components/ui";
+import { Btn, Card, ExampleBadge, PageHead, Pill } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
-import { AGENT_LABEL } from "@/lib/agent";
+import { AGENT_LABEL, exampleRounds } from "@/lib/agent";
+import { easyWords } from "@/lib/plainText";
 import { useRun } from "@/lib/run";
 
 const AGENTS = ["서비스", "의존성", "인프라", "그 외"];
@@ -12,7 +13,7 @@ const EXTRAS = ["트래픽 급증", "설정 변경", "외부 서비스 장애", 
 
 export default function UncertainPage() {
   const router = useRouter();
-  const { runId, last } = useRun();
+  const { runId, events, last } = useRun();
   const [agent, setAgent] = useState("의존성");
   const [question, setQuestion] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set(["트래픽 급증"]));
@@ -25,6 +26,8 @@ export default function UncertainPage() {
       return <Waiting text="이번 조사는 원인을 찾았어요." back={{ href: "/analysis", label: "원인 분석 화면 보기" }} />;
     return <Waiting text="지휘관이 담당 보고를 모아 판단하는 중이에요…" back={{ href: "/investigate", label: "조사 화면 보기" }} />;
   }
+
+  const fakeRounds = exampleRounds(events);
 
   return (
     <div>
@@ -43,7 +46,7 @@ export default function UncertainPage() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-300 text-slate-600">
-                <th className="py-3 pr-3 font-medium">원인 후보</th>
+                <th className="w-[30%] py-3 pr-3 font-medium">원인 후보</th>
                 <th className="py-3 pr-3 font-medium">맞다는 근거</th>
                 <th className="py-3 pr-3 font-medium">부족하거나 반대인 근거</th>
                 <th className="py-3 font-medium">상태</th>
@@ -52,12 +55,12 @@ export default function UncertainPage() {
             <tbody>
               {uncertain.candidates.map((c) => (
                 <tr key={c.cause} className="border-b border-slate-200 last:border-0">
-                  <td className={`py-4 pr-3 font-bold ${c.ruled_out ? "line-through" : ""}`}>
-                    {c.cause}
+                  <td className={`py-4 pr-3 font-bold [overflow-wrap:anywhere] ${c.ruled_out ? "line-through" : ""}`}>
+                    {easyWords(c.cause)}
                   </td>
-                  <td className="py-4 pr-3">{c.support}</td>
-                  <td className="py-4 pr-3">{c.against}</td>
-                  <td className="py-4">
+                  <td className="py-4 pr-3">{easyWords(c.support)}</td>
+                  <td className="py-4 pr-3">{easyWords(c.against)}</td>
+                  <td className="whitespace-nowrap py-4">
                     <Pill>{c.ruled_out ? "배제" : "미확정"}</Pill>
                   </td>
                 </tr>
@@ -72,11 +75,13 @@ export default function UncertainPage() {
             {uncertain.retries.map((r) => (
               <div
                 key={r.round}
-                className="rounded-md border border-dashed border-slate-400 p-4 text-sm leading-6"
+                className="rounded-md border border-dashed border-slate-400 break-words p-4 text-sm leading-6"
               >
                 <b>{r.round}회</b> 결론 검토 → {AGENT_LABEL[r.agent]}
-                <p>“{r.question}”</p>
-                <p>→ {r.answer}</p>
+                <p>“{easyWords(r.question)}”</p>
+                <p>
+                  → {easyWords(r.answer)} {fakeRounds.has(r.round) && <ExampleBadge />}
+                </p>
               </div>
             ))}
           </div>

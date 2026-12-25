@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { useTypewriter } from "../investigate/typewriter";
-import { Btn, Card, PageHead } from "@/components/ui";
+import { Btn, Card, ExampleBadge, PageHead } from "@/components/ui";
 import { NoRun, Waiting } from "@/components/RunState";
-import { FOUND_BY_LABEL, collectRecords, hm } from "@/lib/agent";
+import { RunbookResult } from "@/components/RunbookPanel";
+import { FOUND_BY_LABEL, collectRecords, hm, md } from "@/lib/agent";
 import { useRun } from "@/lib/run";
 
 const OUTCOME = {
@@ -27,7 +28,8 @@ function Sec({ title, at, s, children }: { title: string; at: number; s: number;
 
 export default function ReportPage() {
   const { runId, events, last } = useRun();
-  const report = last("report_ready")?.report;
+  const ready = last("report_ready");
+  const report = ready?.report;
   const finished = last("finished");
   const [prevention, setPrevention] = useState("");
   const [showJson, setShowJson] = useState(false);
@@ -92,7 +94,7 @@ export default function ReportPage() {
               <ul>
                 {report.timeline.map((t) => (
                   <li key={`${t.at}-${t.text}`}>
-                    <span className="mr-2 tabular-nums text-slate-500">{hm(t.at)}</span>
+                    <span className="mr-2 tabular-nums text-slate-500">{md(t.at)} {hm(t.at)}</span>
                     <span className={t.role === "cause" ? "font-semibold text-red-600" : t.role === "unrelated" ? "text-slate-400" : ""}>
                       {t.text}
                     </span>
@@ -137,7 +139,9 @@ export default function ReportPage() {
             </Sec>
             <Sec title="조치" at={5} s={s}>
               <p>{report.action}</p>
-              <p className="text-slate-600">결과: {report.result}</p>
+              <p className="text-slate-600">
+                결과: {report.result} {(ready?.example || last("recovery_checked")?.example) && <ExampleBadge />}
+              </p>
               {approvedBy && (
                 <p className="text-slate-600">
                   승인 기록: {approvedBy.round}차 {approvedBy.decision === "approved" ? "승인" : "반려"} · {hm(approvedBy.at)}
@@ -166,7 +170,7 @@ export default function ReportPage() {
                   ))}
                 </dl>
                 <p className="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-600">
-                  다음에 비슷한 장애가 나면 ② 조사에서 자동으로 찾아 쓴다. (저장 기능은 아직 서버에 없음)
+                  원인과 고친 방법은 조사가 끝나면 RunBook 에 자동으로 저장된다 (오른쪽 RunBook 칸). 다음에 비슷한 장애가 나면 에이전트가 찾아 쓴다.
                 </p>
               </Card>
             </div>
@@ -176,7 +180,7 @@ export default function ReportPage() {
         <div className="space-y-4 lg:sticky lg:top-6">
           <Card title="확정하기">
             <Btn className="w-full py-3" disabled={confirmed || writing} onClick={() => setConfirmed(true)}>
-              {confirmed ? "확정됨 · 처리 완료" : writing ? "초안 작성 중…" : "확정하고 저장"}
+              {confirmed ? "확정됨 · 처리 완료" : writing ? "초안 작성 중…" : "확정하기"}
             </Btn>
             {confirmed && (
               <p className="animate-fade-up mt-3 flex items-center gap-1.5 text-sm font-medium text-emerald-700">
@@ -184,7 +188,7 @@ export default function ReportPage() {
               </p>
             )}
             <p className="mt-3 text-xs leading-5 text-slate-600">
-              저장하면 이 장애는 ‘처리 완료’로 바뀌고, 과거 장애 기록에도 추가된다
+              확정 버튼은 아직 서버에 저장하지 않는다. RunBook 저장은 확정과 상관없이 자동으로 된다
             </p>
             <Btn variant="outline" className="mt-4 w-full py-3">
               수정 요청
@@ -192,6 +196,9 @@ export default function ReportPage() {
             <Btn variant="outline" className="mt-3 w-full py-3">
               메신저로 공유
             </Btn>
+          </Card>
+          <Card title="RunBook">
+            <RunbookResult />
           </Card>
           <Card title="에이전트가 쓴 근거">
             <ul className="space-y-3 text-sm">

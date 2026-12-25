@@ -27,6 +27,13 @@ def t(minutes: float) -> datetime:
     return BASE + timedelta(minutes=minutes)
 
 
+def mark(events: list[s.Event]) -> list[s.Event]:
+    """예시라고 표시한다. 화면이 이 표시를 보고 '예시' 를 붙인다. 진짜 AI 의 이벤트는 여기를 거치지 않아 표시가 없다."""
+    for event in events:
+        event.example = True
+    return events
+
+
 async def pace(started: float, event: s.Event) -> None:
     """이야기 속 시각에 맞춰 기다린다. 동시에 움직이는 담당들의 이벤트가 시간 순서대로 나간다."""
     wait = started + (event.at - BASE).total_seconds() / 60 * MINUTE - time.monotonic()
@@ -68,14 +75,14 @@ def done(at, agent, conclusion, suspects=(), ruled_out=(), unknowns=()):
 
 def router(alert: s.Alert) -> list[s.Event]:
     return [
-        s.AlertReceived(at=t(0), alert=alert),
-        s.RouterDecision(
+        s.AlertReceived(at=t(0), alert=alert, example=alert == ALERT),  # 받은 알림은 진짜일 수 있다
+        *mark([s.RouterDecision(
             at=t(0.1), severity="P1", route="investigate", agents=["service", "dependency", "infra"],
             scope=s.Scope(start=t(-30), end=t(0), targets=["checkout", "payment", "kafka"]),
-            thought="주문이 실패해 손님에게 바로 영향이 있다. 원인이 어디인지 아직 몰라 세 담당 모두에게 보낸다.",
+            thought="주문이 실패해 손님에게 바로 영향이 있어요. 원인이 어디인지 아직 몰라 세 담당 모두에게 보낼게요.",
             similar_incidents=[s.PastIncident(
                 id="past-001", title="결제 응답 지연", symptom="주문 시간 급증", cause="결제 회사 쪽 지연",
-                fix="우회 경로로 전환")]),
+                fix="우회 경로로 전환")])]),
     ]
 
 
@@ -86,7 +93,7 @@ def agent(name: s.AgentName, found: bool) -> list[s.Event]:
     """담당 한 명이 조사하며 보내는 이벤트. 마지막은 항상 AgentDone 이다."""
     events: list[s.Event] = [s.AgentStarted(at=t(0.15), agent=name)]
     if name == "service":
-        events += step("service", 1, 0.2, "어느 단계에서 주문이 실패하는지 먼저 본다", "get_traces",
+        events += step("service", 1, 0.2, "어느 단계에서 주문이 실패하는지 먼저 볼게요", "get_traces",
                        {"service": "checkout", "status": "error"}, ERR.summary, [ERR],
                        s.RatioChart(parts=[s.RatioPart(label="payment 호출 실패", pct=100)]))
         events.append(done(1.0, "service", "주문 실패는 모두 payment 호출에서 난다",
@@ -94,14 +101,14 @@ def agent(name: s.AgentName, found: bool) -> list[s.Event]:
                                       evidence_ids=[ERR.id])],
                            unknowns=["payment 안에서 실패하는 이유"]))
     elif name == "dependency":
-        events += step("dependency", 1, 0.2, "주문 전달이 밀렸는지 본다", "get_metrics",
+        events += step("dependency", 1, 0.2, "주문 전달이 밀렸는지 볼게요", "get_metrics",
                        {"target": "kafka", "metric": "consumer_lag"}, KAFKA.summary, [KAFKA],
                        s.SparkChart(label="쌓인 주문", points=[1, 0, 2, 3, 1, 2, 0, 2]))
-        events += step("dependency", 2, 0.6, "주문이 쓰는 결제의 실패율을 본다", "get_metrics",
+        events += step("dependency", 2, 0.6, "주문이 쓰는 결제의 실패율을 볼게요", "get_metrics",
                        {"target": "payment", "metric": "error_rate"},
                        PAY.summary if found else "14:00~14:07 구간 기록 없음", [PAY] if found else [],
                        s.SparkChart(label="payment 실패율(%)", points=[0, 0, 0, 0, 22, 48, 51, 51]) if found else None)
-        events += step("dependency", 3, 1.0, "실패 이유가 로그에 남았는지 본다", "get_logs",
+        events += step("dependency", 3, 1.0, "실패 이유가 로그에 남았는지 볼게요", "get_logs",
                        {"service": "payment", "severity": "ERROR"},
                        PAYLOG.summary if found else "payment 로그가 비어 있음", [PAYLOG] if found else [],
                        s.LogChart(lines=["14:05:06 ERROR charge failed", "14:05:07 ERROR charge failed"])
@@ -115,29 +122,29 @@ def agent(name: s.AgentName, found: bool) -> list[s.Event]:
             events.append(done(1.3, "dependency", "payment 기록이 비어 있어 확인하지 못했다", ruled_out=[kafka_ok],
                                unknowns=["14:00~14:07 payment 실패율", "payment 로그"]))
     else:
-        events += step("infra", 1, 0.2, "최근 재시작한 프로그램이 있는지 본다", "get_pod_events",
+        events += step("infra", 1, 0.2, "최근 재시작한 프로그램이 있는지 볼게요", "get_pod_events",
                        {"namespace": "otel-demo"}, POD.summary, [POD])
-        events += step("infra", 2, 0.6, "서버 자원이 부족한지 본다", "get_metrics",
+        events += step("infra", 2, 0.6, "서버 자원이 부족한지 볼게요", "get_metrics",
                        {"target": "node", "metric": "cpu,memory"}, CPU.summary, [CPU],
                        s.GaugeChart(label="메모리", value=41, warn=85))
         events.append(done(1.2, "infra", "서버 자원은 충분하고, 재시작은 주문과 관련이 없다",
                            ruled_out=[s.RuledOut(cause="서버 자원 부족", reason="CPU와 메모리 모두 여유가 있다",
                                                  evidence_ids=[CPU.id])]))
-    return events
+    return mark(events)
 
 
 def extra_check() -> list[s.Event]:
-    return [
+    return mark([
         s.ExtraCheckStarted(at=t(0.5), check_id="traffic", title="트래픽 급증"),
         s.ExtraCheckDone(at=t(0.9), check_id="traffic", summary=TRAFFIC.summary, records=[TRAFFIC]),
-    ]
+    ])
 
 
 # ---- 지휘관: 재조사와 원인 불확실 ----
 
 RETRY_ANSWERS = {
-    1: ("14:00 이전 payment 실패율 기록은 있나?", "해당 기록 없음"),
-    2: ("checkout 쪽에 결제 오류 내용이 남아 있나?", "오류 코드만 있고 이유는 없음"),
+    1: ("14:00 이전 payment 실패율 기록이 있는지 확인해 줄래요?", "해당 기록 없음"),
+    2: ("checkout 쪽에 결제 오류 내용이 남아 있는지 봐 줄래요?", "오류 코드만 있고 이유는 없음"),
 }
 
 
@@ -149,11 +156,11 @@ def retry(round: int, name: s.AgentName) -> tuple[list[s.Event], s.Retry]:
         s.AgentDone(at=t(1.9 + round), report=s.AgentReport(
             agent=name, conclusion=answer, suspects=[], ruled_out=[], unknowns=["payment 실패 이유"])),
     ]
-    return events, s.Retry(round=round, agent=name, question=question, answer=answer)
+    return mark(events), s.Retry(round=round, agent=name, question=question, answer=answer)
 
 
 def uncertain(retries: list[s.Retry], tool_calls: int) -> list[s.Event]:
-    return [
+    return mark([
         s.CauseUncertain(at=t(4), retries=retries, candidates=[
             s.Candidate(cause="payment 오류", support="실패한 주문이 모두 payment 호출에서 멈춤",
                         against="payment 실패율과 로그 기록이 비어 있음", ruled_out=False),
@@ -161,7 +168,7 @@ def uncertain(retries: list[s.Retry], tool_calls: int) -> list[s.Event]:
                         against="주문 과정에서 쓰지 않음", ruled_out=True)]),
         s.ReportReady(at=t(4.2), report=report(None, "사람에게 넘김", "원인 불확실", tool_calls, len(retries))),
         s.Finished(at=t(4.2), outcome="uncertain"),
-    ]
+    ])
 
 
 # ---- 지휘관: 원인 정리, 복구안, 복구 확인 ----
@@ -194,24 +201,24 @@ PLANS = {
 
 
 def analysis(retries: list[s.Retry]) -> s.AnalysisDone:
-    return s.AnalysisDone(at=t(1.6), diagnosis=DIAGNOSIS, retries=retries)
+    return s.AnalysisDone(at=t(1.6), diagnosis=DIAGNOSIS, retries=retries, example=True)
 
 
 def ask_approval(round: int) -> s.ApprovalRequested:
-    return s.ApprovalRequested(at=t(1.8 + round), round=round, plan=PLANS[round],
+    return s.ApprovalRequested(at=t(1.8 + round), round=round, plan=PLANS[round], example=True,
                                other_options=["payment 재시작", "결제 잠시 멈추기"] if round == 1 else [])
 
 
 def manual(tool_calls: int, retries: int) -> list[s.Event]:
-    return [
+    return mark([
         s.ReportReady(at=t(5), report=report(DIAGNOSIS.cause, "수동 대응", "복구안이 두 번 반려됨", tool_calls, retries)),
         s.Finished(at=t(5), outcome="manual"),
-    ]
+    ])
 
 
 def recovered(round: int, tool_calls: int, retries: int) -> list[s.Event]:
     plan = PLANS[round]
-    return [
+    return mark([
         s.RecoveryChecked(
             at=t(10), recovered=True,
             log=[s.ActionLog(at=t(2.5 + round), text="승인 받음"), s.ActionLog(at=t(5.1), text=f"실행: {plan.title}"),
@@ -221,7 +228,7 @@ def recovered(round: int, tool_calls: int, retries: int) -> list[s.Event]:
         s.ReportReady(at=t(11), report=report(DIAGNOSIS.cause, plan.title, "주문 실패율 18.6% → 0.2%",
                                               tool_calls, retries)),
         s.Finished(at=t(11), outcome="recovered"),
-    ]
+    ])
 
 
 def report(cause: str | None, action: str, result: str, tool_calls: int, retries: int) -> s.Report:

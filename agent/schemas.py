@@ -187,6 +187,7 @@ class Event(Model):
     seq: int = 0  # 보낼 때 서버가 채운다
     run_id: str = ""
     at: datetime
+    example: bool = Field(default=False, description="실제 조사 결과가 아니라 미리 써 둔 예시인지 (fake.py). 화면에 표시한다")
 
 
 class AlertReceived(Event):
