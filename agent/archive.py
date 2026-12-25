@@ -178,6 +178,18 @@ def digest(events: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def runbook_used(events: list[dict[str, Any]]) -> dict[str, str]:
+    """RunBook 을 참고했는지. 카드를 1장 이상 읽었으면 pass, 찾았는데 없으면 fail, 찾지 않았으면 n/a."""
+    calls = {e.get("call_id") for e in events if e.get("type") == "tool_call" and e.get("tool") == "search_runbook"}
+    if not calls:
+        return {"verdict": "n/a", "detail": "RunBook 을 찾지 않았다 (꺼져 있거나 쓰지 않음)"}
+    cards = [r for e in events if e.get("type") == "tool_result" and e.get("call_id") in calls for r in e.get("records", [])]
+    if not cards:
+        return {"verdict": "fail", "detail": f"RunBook 을 {len(calls)}번 찾았지만 맞는 카드가 없었다"}
+    names = ", ".join(sorted({str(r.get("id", "")).removeprefix("runbook-") for r in cards}))
+    return {"verdict": "pass", "detail": f"RunBook 카드 {len(cards)}장을 읽었다 ({names})"}
+
+
 def grade(fault: str | None, events: list[dict[str, Any]], answers_dir: Path) -> dict[str, Any] | None:
     """정답지가 있는 장애만 지은님 채점기로 채점한다. 채점기가 실패해도 보관은 계속한다."""
     if not fault or not (answers_dir / f"{fault}.json").exists():
@@ -186,7 +198,8 @@ def grade(fault: str | None, events: list[dict[str, Any]], answers_dir: Path) ->
         from eval import answers, grader
         answer, _ = answers.load(fault, answers_dir)
         result = grader.grade_run(grader.events_from_dicts(events), answer)
-        return {j: {"verdict": v.verdict, "detail": v.detail} for j, v in result.judgments.items()}
+        out = {j: {"verdict": v.verdict, "detail": v.detail} for j, v in result.judgments.items()}
+        return {**out, "runbook": runbook_used(events)}
     except Exception as error:  # 채점기 형식이 바뀌어도 보관소는 멈추지 않는다
         log.warning("채점 실패 %s: %s", fault, error)
         return {"error": {"verdict": "unverifiable", "detail": f"{type(error).__name__}: {error}"}}

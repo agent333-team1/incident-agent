@@ -82,3 +82,12 @@ def test_service_offers_runbook_only_when_url_set(monkeypatch):
     assert "search_runbook" not in Toolbox().tools  # 다른 담당(의존성)은 받지 않는다
     box = Toolbox(fetchers={"runbook": lambda params: {"cards": []}}, extra=("search_runbook",))
     assert box.execute("search_runbook", {"service": "payment"}, SCOPE).status == "empty"
+
+
+def test_runbook_used_judgment():
+    call = {"type": "tool_call", "call_id": "c1", "tool": "search_runbook"}
+    hit = {"type": "tool_result", "call_id": "c1", "records": [{"id": "runbook-seed-payment-failure"}]}
+    assert archive.runbook_used([])["verdict"] == "n/a"
+    assert archive.runbook_used([call, {**hit, "records": []}])["verdict"] == "fail"
+    judged = archive.runbook_used([call, hit])
+    assert judged["verdict"] == "pass" and "seed-payment-failure" in judged["detail"]
