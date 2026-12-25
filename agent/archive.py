@@ -110,6 +110,10 @@ class Store:
                         [card.get(c) or "" for c in cols])
         self.db.commit()
 
+    def get_card(self, card_id: str) -> dict[str, Any] | None:
+        row = self.db.execute("select * from runbook where id=?", (card_id,)).fetchone()
+        return dict(row) if row else None
+
     def seed_runbook(self, path: str | Path) -> int:
         """사례 카드 파일(eval/case_cards.json 모양)을 넣는다. 이미 있는 카드는 건너뛴다. '_' 로 시작하는 칸은 설명이다."""
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -311,6 +315,14 @@ def create_app(store: Store, collector: Collector | None, interval: float = 30) 
     @app.get("/reports/api/runbook")
     def runbook(service: str = "", q: str = "", limit: int = 3) -> dict[str, Any]:
         return {"cards": store.search_runbook(service, q, max(1, min(limit, 5)))}
+
+    @app.get("/reports/api/runbook/{card_id:path}")
+    def runbook_card_of(card_id: str) -> dict[str, Any]:
+        """카드 하나. 승인된 조사의 카드 id 는 run-<started_at>/<run_id> 라서 화면이 '저장됨'을 확인할 수 있다."""
+        found = store.get_card(card_id)
+        if not found:
+            raise HTTPException(404, "없는 카드입니다")
+        return found
 
     return app
 

@@ -133,3 +133,9 @@ def test_runbook_used_judgment():
     assert archive.runbook_used([call, {**hit, "records": []}])["verdict"] == "fail"
     judged = archive.runbook_used([call, hit])
     assert judged["verdict"] == "pass" and "seed-payment-failure" in judged["detail"]
+
+
+def test_api_card_by_id(tmp_path):
+    client = TestClient(archive.create_app(store(tmp_path), None))
+    assert client.get("/reports/api/runbook/seed-db-down").json()["source"] == "seed"
+    assert client.get("/reports/api/runbook/run-2026-12-25T03:19:17Z/run-001").status_code == 404
