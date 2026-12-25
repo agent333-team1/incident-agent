@@ -42,6 +42,11 @@ ALLOWED_TOOLS = {"search_traces", "get_trace", "get_logs", "query_range", "query
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 
 
+def allowed_tools() -> set[str]:
+    """서비스 담당이 쓸 도구. RunBook 은 RUNBOOK_URL 이 있을 때만 준다 (녹화 재생 평가에서는 끈다: 카드에 정답이 있다)."""
+    return ALLOWED_TOOLS | ({"search_runbook"} if os.getenv("RUNBOOK_URL", "").strip() else set())
+
+
 def enabled() -> bool:
     """진짜 AI 를 쓸지. 키가 없거나 SERVICE_AGENT=fake 이면 가짜 조사를 쓴다."""
     return bool(os.getenv("OPENAI_API_KEY")) and os.getenv("SERVICE_AGENT", "real") != "fake"
@@ -86,7 +91,8 @@ async def investigate(
     violations: list[Violation] = []
     known = {r.id: r for r in prior_records}
     prefix = f"{AGENT}-" if round == 0 else f"{AGENT}-r{round}-"
-    specs = [t for t in toolbox.specs() if t["name"] in ALLOWED_TOOLS]
+    allowed = allowed_tools()
+    specs = [t for t in toolbox.specs() if t["name"] in allowed]
     messages: list[Message] = [{"role": "system", "content": system_prompt()},
                                {"role": "user", "content": build_user_message(alert, scope, round, question)}]
 
@@ -118,8 +124,8 @@ async def investigate(
 
         key = (step.tool, json.dumps(step.args, sort_keys=True, ensure_ascii=False, default=str))
         blocked = None
-        if step.tool not in ALLOWED_TOOLS:
-            blocked = f"서비스 담당은 {', '.join(sorted(ALLOWED_TOOLS))} 만 쓴다. 다른 담당의 일은 unknowns 에 넘겨라"
+        if step.tool not in allowed:
+            blocked = f"서비스 담당은 {', '.join(sorted(allowed))} 만 쓴다. 다른 담당의 일은 unknowns 에 넘겨라"
         elif calls >= MAX_TOOL_CALLS:
             blocked = f"도구는 최대 {MAX_TOOL_CALLS}번만 쓸 수 있고 다 썼다. 지금까지의 기록으로 submit_report 하라"
         elif key in seen:
@@ -180,6 +186,7 @@ async def run(alert: s.Alert, scope: s.Scope, write: Callable[[s.Event], None], 
         write(event)
 
     result = await investigate(alert, scope_for(alert, scope), llm or llm_openai.make_llm(),
-                               toolbox or Toolbox(defaults={"namespace": os.getenv("K8S_NAMESPACE", "otel-demo")}),
+                               toolbox or Toolbox(defaults={"namespace": os.getenv("K8S_NAMESPACE", "otel-demo")},
+                                                  extra=tuple(allowed_tools() - ALLOWED_TOOLS)),
                                emit=emit)
     return result.report, result.tool_calls

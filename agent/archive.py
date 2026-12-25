@@ -7,7 +7,9 @@
               GET {FAULT_SWITCH_URL}/faults        → 켜져 있던 장애와 켠 시각을 기록 (조사에 장애 이름을 붙인다)
     저장할 때  정답지(eval/answers/<장애>.json)가 있으면 eval/grader.py 로 채점해 같이 저장
 
-화면: /reports (목록, 상세). API: /reports/api/runs, /reports/api/runs/{key}
+    승인된 조사가 끝나면 RunBook 카드(증상, 원인, 확인 방법, 조치)로도 저장한다 (첫 내용은 RUNBOOK_SEED 의 사례 카드)
+
+화면: /reports (목록, 상세). API: /reports/api/runs, /reports/api/runs/{key}, /reports/api/runbook?service=&q=
 실행: uvicorn archive:from_env --factory --port 8002
 """
 
@@ -49,7 +51,15 @@ create table if not exists runs (
   saved_at text not null
 );
 create table if not exists faults (fault text not null, on_at text not null, primary key (fault, on_at));
+create table if not exists runbook (
+  id text primary key,           -- seed-<장애> 또는 run-<started_at>/<run_id>
+  service text,                  -- 원인 프로그램 (모르면 빈 글자)
+  symptom text, cause text, confusable text, how_to_check text, resolution text,
+  source text not null,          -- seed 또는 run 번호
+  created_at text not null
+);
 """
+CARD_FIELDS = ("symptom", "cause", "confusable", "how_to_check", "resolution")
 
 
 def get_json(url: str, timeout: float = 10) -> Any:
@@ -93,6 +103,37 @@ class Store:
     def list(self) -> list[dict[str, Any]]:
         rows = self.db.execute("select * from runs order by started_at desc").fetchall()
         return [summary(dict(r)) for r in rows]
+
+    def add_card(self, card: dict[str, Any]) -> None:
+        cols = ("id", "service", *CARD_FIELDS, "source", "created_at")
+        self.db.execute(f"insert or ignore into runbook ({','.join(cols)}) values ({','.join('?' * len(cols))})",
+                        [card.get(c) or "" for c in cols])
+        self.db.commit()
+
+    def seed_runbook(self, path: str | Path) -> int:
+        """사례 카드 파일(eval/case_cards.json 모양)을 넣는다. 이미 있는 카드는 건너뛴다. '_' 로 시작하는 칸은 설명이다."""
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        cards = {k: v for k, v in data.items() if not k.startswith("_") and isinstance(v, dict) and v.get("cause")}
+        at = datetime.now(UTC).isoformat()
+        for name, card in cards.items():
+            self.add_card({**card, "id": f"seed-{name}", "service": "", "source": "seed", "created_at": at})
+        return len(cards)
+
+    def search_runbook(self, service: str = "", keyword: str = "", limit: int = 3) -> "list[dict[str, Any]]":
+        """서비스 이름과 검색어 낱말이 카드 글에 얼마나 나오는지로 고른다. 둘 다 없으면 전부 (최근 것 먼저)."""
+        rows = [dict(r) for r in self.db.execute("select * from runbook order by created_at desc")]
+        if not service and not keyword:
+            return rows
+        words = [w.lower() for w in keyword.split() if len(w) > 1]
+
+        def score(card: dict[str, Any]) -> int:
+            text = " ".join(str(card.get(f) or "") for f in ("service", *CARD_FIELDS)).lower()
+            hit = 3 * (service.lower() == str(card.get("service") or "").lower()) if service else 0
+            hit += 2 * (service.lower() in text) if service else 0
+            return hit + sum(w in text for w in words)
+
+        ranked = sorted(((score(c), c) for c in rows), key=lambda x: -x[0])
+        return [c for n, c in ranked if n > 0][:limit]
 
     def get(self, key: str) -> dict[str, Any] | None:
         row = self.db.execute("select * from runs where key=?", (key,)).fetchone()
@@ -151,6 +192,24 @@ def grade(fault: str | None, events: list[dict[str, Any]], answers_dir: Path) ->
         return {"error": {"verdict": "unverifiable", "detail": f"{type(error).__name__}: {error}"}}
 
 
+def runbook_card(run_id: str, started_at: str, events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """승인받은 조사를 카드로 만든다. 원인을 정하지 못했거나 승인받지 못했으면 None."""
+    alert = next((e["alert"] for e in events if e.get("type") == "alert_received"), {})
+    diag = next((e["diagnosis"] for e in reversed(events) if e.get("type") == "analysis_done"), None)
+    approved = any(e.get("type") == "approval_decided" and e.get("decision") == "approved" for e in events)
+    if not diag or not approved:
+        return None
+    records = {r["id"]: r.get("summary", "") for e in events if e.get("type") == "tool_result" for r in e.get("records", [])}
+    proof = [records[i] for i in diag.get("evidence_ids", []) if records.get(i)][:2]
+    plan = next((e["plan"].get("title", "") for e in events if e.get("type") == "approval_requested"), "")
+    return {
+        "id": f"run-{started_at}/{run_id}", "service": diag.get("target") or "", "source": run_id,
+        "symptom": " ".join(str(alert.get(k) or "") for k in ("service", "rule", "value")).strip(),
+        "cause": diag.get("cause", ""), "confusable": "", "how_to_check": " / ".join(proof),
+        "resolution": plan, "created_at": started_at,
+    }
+
+
 class Collector:
     def __init__(self, store: Store, agent_url: str, fault_url: str | None, answers_dir: Path, fetch=get_json) -> None:
         self.store, self.agent_url, self.fault_url = store, agent_url.rstrip("/"), (fault_url or "").rstrip("/")
@@ -182,6 +241,9 @@ class Collector:
                 "grade": json.dumps(grade(fault, events, self.answers_dir), ensure_ascii=False) if fault else None,
                 "events": json.dumps(events, ensure_ascii=False), "saved_at": datetime.now(UTC).isoformat(),
             })
+            if item["status"] in FINAL and (card := runbook_card(item["run_id"], item["started_at"], events)):
+                self.store.add_card(card)
+                log.info("RunBook 카드 저장 %s", card["id"])
             changed += 1
             log.info("저장 %s (%s, 이벤트 %d개, 장애 %s)", key, item["status"], len(events), fault)
         return changed
@@ -233,12 +295,18 @@ def create_app(store: Store, collector: Collector | None, interval: float = 30) 
             raise HTTPException(404, "없는 조사입니다")
         return found
 
+    @app.get("/reports/api/runbook")
+    def runbook(service: str = "", q: str = "", limit: int = 3) -> dict[str, Any]:
+        return {"cards": store.search_runbook(service, q, max(1, min(limit, 5)))}
+
     return app
 
 
 def from_env() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     store = Store(os.getenv("ARCHIVE_DB", "/data/archive.db"))
+    if seed := os.getenv("RUNBOOK_SEED"):
+        log.info("RunBook 사례 카드 %d장 확인", store.seed_runbook(seed))
     collector = Collector(store, os.getenv("AGENT_API_URL", "https://agent-api.sunghoyaaa.com"),
                           os.getenv("FAULT_SWITCH_URL"), Path(os.getenv("ANSWERS_DIR", str(HERE.parent / "eval" / "answers"))))
     return create_app(store, collector, float(os.getenv("ARCHIVE_INTERVAL_SEC", "30")))
