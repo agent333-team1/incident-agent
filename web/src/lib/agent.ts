@@ -182,8 +182,6 @@ export type InvestigationSummary = {
   started_at: string;
   status: InvestigationStatus;
   outcome: Outcome | null;
-  /** 누가 시작했는지. 서버에 아직 없는 칸이라 비어 있을 수 있다 (이슈 #12 의 선택 요청) */
-  trigger?: "manual" | "watcher";
 };
 
 export async function listInvestigations(): Promise<{ items: InvestigationSummary[]; example: boolean }> {
@@ -201,6 +199,11 @@ export async function listInvestigations(): Promise<{ items: InvestigationSummar
 /** "2026-12-17T14:07:00+09:00" → "14:07" (보는 사람의 시간대) */
 export function hm(iso: string) {
   return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** "2026-12-17T14:07:00+09:00" → "12월 17일" (보는 사람의 시간대) */
+export function md(iso: string) {
+  return new Date(iso).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
 }
 
 /** "2026-12-17T14:07:06+09:00" → "14:07:06" */

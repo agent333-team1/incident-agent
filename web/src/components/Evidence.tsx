@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { AgentRecord } from "@/lib/agent";
+import { plainRecord } from "@/lib/plainText";
 import { ExampleBadge } from "./ui";
 
 /** 근거 기록 하나. 기록 ID 와 원본 JSON 을 보여 준다 */
@@ -28,7 +29,7 @@ export function EvidenceItem({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-sm">
-            {label ?? record?.summary ?? id}
+            {label ?? (record ? plainRecord(record) : id)}
             {example && <ExampleBadge />}
             {tag && (
               <span className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs text-slate-600">
@@ -42,7 +43,7 @@ export function EvidenceItem({
           onClick={() => setOpen((v) => !v)}
           className="shrink-0 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-medium hover:border-slate-900"
         >
-          {open ? "JSON 접기" : "JSON 보기"}
+          {open ? "원문 접기" : "원문 보기"}
         </button>
       </div>
       {open && (

@@ -14,7 +14,7 @@
 
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -84,7 +84,7 @@ class InfraTools:
              "꺼진 프로그램(파드 0개)과 재시작한 프로그램을 찾는다", {"name": name, **span}, []),
             ("get_metrics", "파드 또는 노드의 CPU·메모리 추세와 한도를 본다", {
                 "target": {"type": "string", "enum": ["pod", "node"]}, "metric": {"type": "string", "enum": ["cpu", "memory"]},
-                "name": {**name, "description": "프로그램 이름. pod 일 때만 쓰고, 생략하면 한도에 가까운 파드부터"}, **span,
+                "name": {**name, "description": "프로그램 이름. pod 일 때만 쓰고, 생략하면 한도에 가까운 파드와 알림이 온 서비스의 파드"}, **span,
             }, ["target", "metric"]),
         ]
         if self.has_kubernetes:
@@ -111,13 +111,13 @@ class InfraTools:
             if not isinstance(value, str) or (allowed and value not in allowed):
                 raise ToolArgError(f"{tool} 의 {key} 는 {' 또는 '.join(allowed) if allowed else '글자'}여야 합니다")
 
-        start, end = when(args, "start", scope.start), when(args, "end", self._end(scope))
+        start, end = when(args, "start", scope.start), min(when(args, "end", self._end(scope)), self.clock())  # 아직 오지 않은 시각은 볼 수 없다
         name = args.get("name") or None
         try:
             if name:
                 kubernetes.check_names(self.namespace, name)
             if tool == "get_metrics":
-                return self.get_metrics(args["target"], args["metric"], name, start, end)
+                return self.get_metrics(args["target"], args["metric"], name, start, end, scope.targets)
             return (self.get_pod_status if tool == "get_pod_status" else self.get_pod_events)(name, start, end)
         except ToolArgError:
             raise
@@ -177,6 +177,7 @@ class InfraTools:
             where = f"{name} 의 " if name else ""
             return common.ToolOutput(status="empty", summary=". ".join(
                 [f"{where}파드 개수 기록이 없다. 정상이라는 뜻이 아니라 확인하지 못했다는 뜻이다 (이름을 확인할 것)", *notes]))
+        notes.append(f"{hms(end)} UTC 까지 확인한 결과다. 그 뒤는 확인하지 못했다")
         summary = "; ".join(r.summary for r in notable[:4]) + (f" 외 {len(notable) - 4}건" if len(notable) > 4 else "")
         return common.ToolOutput(status="ok", summary=". ".join([summary, *notes]), records=notable)
 
@@ -251,7 +252,9 @@ class InfraTools:
         return Resource(f"sum by (pod) (rate(container_cpu_usage_seconds_total{{{sel}}}[2m]))",
                         f"sum by (pod) ({one('container_spec_cpu_quota')} / {one('container_spec_cpu_period')})", "m", 1000)
 
-    def get_metrics(self, target: str, metric: str, name: str | None, start: datetime, end: datetime) -> common.ToolOutput:
+    def get_metrics(self, target: str, metric: str, name: str | None, start: datetime, end: datetime,
+                    alerted: Sequence[str] = ()) -> common.ToolOutput:
+        """이름 없이 파드를 보면 한도에 가까운 MAX_PODS 개와, 순위와 상관없이 알림이 온 서비스(alerted)의 파드를 돌려준다."""
         res = self._resource(target, metric, name)
         used = self._range(res.query, start, end)
         if used.status == "error":
@@ -290,4 +293,11 @@ class InfraTools:
         summary = "; ".join(r.summary for _, r, _, _ in shown[:3])
         if len(rows) > 3:
             summary += f" (파드 {len(rows)}개 중 한도에 가까운 순서로 {len(shown)}개를 가져옴)"
-        return common.ToolOutput(status="ok", summary=summary, records=[r for _, r, _, _ in shown], chart=chart)
+        records = [r for _, r, _, _ in shown]
+        if target == "pod" and not name:
+            for service in alerted:
+                pattern = re.compile(pod_pattern(service))
+                own = [r for _, r, _, _ in rows if pattern.fullmatch(r.raw["pod"] or "")]
+                records += [r for r in own if r not in records]
+                summary += f". 알림이 온 {service}: " + ("; ".join(r.summary for r in own) or f"{metric} 지표가 없어 확인하지 못했다")
+        return common.ToolOutput(status="ok", summary=summary, records=records, chart=chart)
