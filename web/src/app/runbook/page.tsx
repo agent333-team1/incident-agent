@@ -238,13 +238,13 @@ export default function RunbookPage() {
             <input
               value={service}
               onChange={(e) => setService(e.target.value)}
-              placeholder="원인 프로그램 (예: payment)"
+              placeholder="원인 프로그램" title="예: payment"
               className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="검색어 (예: Invalid token)"
+              placeholder="검색어" title="예: Invalid token"
               className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
             <Btn variant="outline" type="submit" className="px-4">
