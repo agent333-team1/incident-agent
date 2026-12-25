@@ -15,7 +15,7 @@ import schemas as s
 from tools import common
 
 Fetch = Callable[[dict[str, str]], dict[str, Any]]
-DEFAULT_LIMIT = 3
+DEFAULT_LIMIT = 5  # 같은 서비스·규칙 카드는 전부 돌려주고 AI 가 실제 기록과 대조해 고른다
 NOTE = "과거 사례 카드라 근거 아님. 실제 기록으로 확인할 것"
 
 

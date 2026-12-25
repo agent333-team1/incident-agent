@@ -78,10 +78,19 @@ def norm(text: str) -> str:
     return " ".join(_NOISE.sub(" ", str(text or "").lower()).split())
 
 
-def signature_of(cause: str) -> str:
-    """대표 오류 문구: 원인 글의 따옴표 안 첫 문구 (예: "Invalid token" → invalid token). 없으면 빈 글자."""
+_ERRORS = re.compile(r"connection refused|connection reset|no such host|timed? ?out|deadline exceeded|unavailable|"
+                     r"out of memory|oomkilled|crashloopbackoff|invalid [a-z]+|not found|permission denied|"
+                     r"too many connections|disk full|no space left")
+
+
+def signature_of(cause: str, proof: list[str] = ()) -> str:
+    """대표 오류 문구. 원인 글의 따옴표 안 첫 문구 (예: "Invalid token" → invalid token).
+    없으면 근거 기록에서 처음 보이는 흔한 오류 문구 (예: connection refused). 그것도 없으면 빈 글자."""
     found = _QUOTED.search(cause or "")
-    return norm(found.group(1)) if found else ""
+    if found:
+        return norm(found.group(1))
+    hit = next((m for p in proof if (m := _ERRORS.search(norm(p)))), None)
+    return hit.group(0) if hit else ""
 
 
 
@@ -170,7 +179,7 @@ class Store:
             self.add_card({**card, "id": f"seed-{name}", "sig": f"seed|{name}", "service": "", "source": "seed", "created_at": at})
         return len(cards)
 
-    def search_runbook(self, service: str = "", keyword: str = "", limit: int = 3) -> "list[dict[str, Any]]":
+    def search_runbook(self, service: str = "", keyword: str = "", limit: int = 5) -> "list[dict[str, Any]]":
         """정규화한 글끼리 대조한다: 원인 서비스가 같으면 +3, 서비스 이름이 글에 있으면 +2,
         검색어 낱말이 대표 오류 문구에 있으면 +2, 카드 글에 있으면 +1. 같은 점수면 자주 본 카드 먼저. 둘 다 없으면 전부."""
         rows = [dict(r) for r in self.db.execute("select * from runbook order by hits desc, last_seen desc")]
@@ -267,7 +276,8 @@ def runbook_card(run_id: str, started_at: str, events: list[dict[str, Any]]) -> 
     records = {r["id"]: r.get("summary", "") for e in events if e.get("type") == "tool_result" for r in e.get("records", [])}
     proof = [records[i] for i in diag.get("evidence_ids", []) if records.get(i)][:2]
     plan = next((e["plan"].get("title", "") for e in events if e.get("type") == "approval_requested"), "")
-    service, rule, signature = diag.get("target") or "", str(alert.get("rule") or ""), signature_of(diag.get("cause", ""))
+    service, rule = diag.get("target") or "", str(alert.get("rule") or "")
+    signature = signature_of(diag.get("cause", ""), [records[i] for i in diag.get("evidence_ids", []) if records.get(i)])
     return {
         "sig": f"{norm(service)}|{norm(rule)}|{signature}", "service": service, "rule": rule, "signature": signature,
         "source": run_id,
@@ -363,7 +373,7 @@ def create_app(store: Store, collector: Collector | None, interval: float = 30) 
         return found
 
     @app.get("/reports/api/runbook")
-    def runbook(service: str = "", q: str = "", limit: int = 3) -> dict[str, Any]:
+    def runbook(service: str = "", q: str = "", limit: int = 5) -> dict[str, Any]:
         return {"cards": store.search_runbook(service, q, max(1, min(limit, 5)))}
 
     @app.get("/reports/api/runbook/run/{run_key:path}")

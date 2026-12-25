@@ -196,6 +196,6 @@ EXTRA_TOOLS = [
     Tool("search_runbook", "비슷한 과거 장애 사례 카드(증상, 원인, 확인 방법, 조치)를 찾는다 (RunBook). "
          "힌트일 뿐 근거가 아니다. 카드가 말하는 확인 방법을 실제 로그·트레이스·지표로 확인해야 한다", {
         "service": Param("string", "경보가 온 서비스나 의심 서비스 이름. 생략하면 전체"),
-        "keyword": Param("string", "증상이나 오류 문구 (예: Invalid token)"), "limit": Param("integer", "최대 카드 수 (1~5)"),
+        "keyword": Param("string", "증상이나 오류 문구 (예: Invalid token)"), "limit": Param("integer", "최대 카드 수 (1~5, 기본 5)"),
     }, run_search_runbook),
 ]

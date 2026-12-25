@@ -123,6 +123,17 @@ def test_norm_and_signature():
     assert archive.norm("Invalid token! at 2026-12-25T03:19:17Z 33.3% id 9f8e7d6c5b4a") == "invalid token at id"
     assert archive.signature_of('payment가 "Invalid token"으로 거절') == "invalid token"
     assert archive.signature_of("원인 문구 없음") == ""
+    proof = ["product-catalog: failed to query: dial tcp 10.0.0.5:5432: connect: Connection refused"]
+    assert archive.signature_of("astronomy-db 가 꺼져 product-catalog 가 DB 에 못 붙음", proof) == "connection refused"
+
+
+def test_same_service_rule_all_returned(tmp_path):
+    """원인이 다른 DB 장애 카드들도 같은 서비스면 전부 나온다 (AI 가 실제 로그와 대조해 고른다)."""
+    st = store(tmp_path, seed=False)
+    for i, (sig, at) in enumerate([("connection refused", AT), ("too many connections", "2026-12-25T04:00:00Z"), ("disk full", "2026-12-25T04:10:00Z")]):
+        st.add_card({"id": f"rb-db-{i}", "sig": f"astronomy-db|span_error_ratio|{sig}", "service": "astronomy-db",
+                     "rule": "span_error_ratio", "signature": sig, "cause": sig, "source": f"run-00{i}", "created_at": at})
+    assert len(st.search_runbook(service="astronomy-db")) == 3
 
 
 def test_api_search(tmp_path):
