@@ -20,6 +20,9 @@ export type RunbookCard = {
   symptom: string;
   cause: string;
   resolution: string;
+  source: string; // 이 메모를 처음 만든 조사 번호
+  created_at: string;
+  hits: string | number; // 같은 증상이 나온 횟수. 비슷한 조사는 새 메모를 만들지 않고 여기에 합친다
 };
 
 /**

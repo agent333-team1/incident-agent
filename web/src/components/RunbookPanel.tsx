@@ -8,6 +8,8 @@
 
 import { useEffect, useState } from "react";
 import { collectRecords, type AgentRecord } from "@/lib/agent";
+import { toLocalTimes } from "@/lib/localTime";
+import { easyWords } from "@/lib/plainText";
 import { findReportRun, savedRunbookCard, type GradeItem, type RunbookCard, type Verdict } from "@/lib/reports";
 import { useRun } from "@/lib/run";
 
@@ -43,8 +45,17 @@ export function usedRunbooks(records: Map<string, AgentRecord>) {
   return [...seen.values()];
 }
 
+/** RunBook 메모의 글은 서버가 쓴 그대로라 시각이 UTC 다. 화면의 다른 시각과 맞게 바꾸고 쉬운 말로 */
+function plain(text: string, base: string) {
+  return easyWords(toLocalTimes(text, base));
+}
+
+function cardBase(r: AgentRecord) {
+  return typeof r.raw.created_at === "string" ? r.raw.created_at : r.at;
+}
+
 function cardCause(r: AgentRecord) {
-  return typeof r.raw.cause === "string" && r.raw.cause ? r.raw.cause : r.summary;
+  return plain(typeof r.raw.cause === "string" && r.raw.cause ? r.raw.cause : r.summary, cardBase(r));
 }
 
 /** 참고한 RunBook — 승인 대기 중에 복구안 옆에 보여 준다 */
@@ -62,7 +73,7 @@ export function UsedRunbook() {
             <li key={r.id}>
               <p className="text-slate-800">{cardCause(r)}</p>
               {typeof r.raw.resolution === "string" && r.raw.resolution && (
-                <p className="text-slate-600">그때 고친 방법: {r.raw.resolution}</p>
+                <p className="text-slate-600">그때 고친 방법: {plain(r.raw.resolution, cardBase(r))}</p>
               )}
             </li>
           ))}
@@ -150,7 +161,12 @@ export function RunbookResult() {
       {save.kind === "saved" && (
         <div>
           <p className="font-medium text-emerald-700">RunBook 에 저장됨</p>
-          <p className="mt-1 text-slate-700">{save.card.cause}</p>
+          {save.card.source !== runId && (
+            <p className="text-slate-600">
+              비슷한 증상의 메모가 이미 있어서 새로 만들지 않고 그 메모에 합쳤어요. (이 증상 {save.card.hits}번째)
+            </p>
+          )}
+          <p className="mt-1 text-slate-700">{plain(save.card.cause, save.card.created_at)}</p>
           <p className="text-xs text-slate-500">다음에 비슷한 장애가 나면 에이전트가 이 메모를 찾아 참고해요.</p>
         </div>
       )}
