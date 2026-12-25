@@ -180,3 +180,8 @@ def test_api_card_by_id(tmp_path):
     client = TestClient(archive.create_app(store(tmp_path), None))
     assert client.get("/reports/api/runbook/seed-db-down").json()["source"] == "seed"
     assert client.get(f"/reports/api/runbook/run/{AT}/run-001").status_code == 404
+
+
+def test_prompt_mentions_runbook_lookup():
+    text = (AGENT / "prompts" / "service.md").read_text(encoding="utf-8")
+    assert "search_runbook" in text and "근거가 아니다" in text

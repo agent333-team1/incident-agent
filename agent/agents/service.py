@@ -102,7 +102,7 @@ async def investigate(
             await emit(event)
 
     await put(s.AgentStarted(at=clock(), agent=AGENT, round=round))
-    calls, idle, seen = 0, 0, set()
+    calls, idle, seen, looked_up = 0, 0, set(), False
     final: FinalReport | None = None
     failure: str | None = None
     while final is None and failure is None:
@@ -139,7 +139,10 @@ async def investigate(
             continue
 
         seen.add(key)
-        calls += 1
+        if step.tool == "search_runbook" and not looked_up:
+            looked_up = True  # RunBook 첫 조회는 도구 횟수에 세지 않는다 (실제 기록 확인 5번을 그대로 남긴다)
+        else:
+            calls += 1
         call_id = f"{prefix}{calls}"
         await put(s.ToolCall(at=clock(), agent=AGENT, call_id=call_id, thought=step.thought, tool=step.tool,
                              args=step.args if isinstance(step.args, dict) else {}))
