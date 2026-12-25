@@ -8,11 +8,13 @@
 | 파일 | 내용 |
 |---|---|
 | `answer.json` | 정답(culprit, traps), 켠 시각·끈 시각·복구 시각, 켜진 동안 최고값, split, 감시 결과, 사례 카드(학습용만) |
-| `metrics.json` | Prometheus 30초 간격: 서비스별 요청 수, 에러율, p95 |
-| `logs.json` | OpenSearch 경고 이상 로그 (최대 1000건) |
-| `traces.json` | Jaeger 에러 트레이스 15개, 느린 트레이스 15개 (요약과 원본 스팬) |
+| `metrics.json.gz` | Prometheus 30초 간격: 서비스별 요청 수, 에러율, p95 |
+| `logs.json.gz` | OpenSearch 경고 이상 로그 (최대 1000건) |
+| `traces.json.gz` | Jaeger 에러 트레이스 15개, 느린 트레이스 15개 (요약과 원본 스팬) |
 | `alert.json` | 감시 프로그램 경보 기록 |
 | `capture.json` | 수집 설정과 건수 |
+
+`.gz` 세 파일(metrics, logs, traces)은 크기 때문에 gzip 으로 압축해 둡니다 (17묶음 106MB → 6MB). 열어 보려면 `zcat traces.json.gz | head` 또는 Python `gzip.open(path, "rt")`.
 
 `eval/backdata/index.json`에 묶음 전체 목록이 있다.
 
