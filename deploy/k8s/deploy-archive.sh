@@ -4,8 +4,8 @@
 set -euo pipefail
 K=${KUBECTL:-kubectl}
 $K -n incident-agent create configmap incident-archive-code \
-  --from-file=agent/archive.py --from-file=agent/archive.html --from-file=agent/schemas.py \
-  --from-file=eval/grader.py --from-file=eval/answers.py --from-file=eval/answers/payment-failure.json \
+  --from-file=agent/archive.py --from-file=agent/archive.html --from-file=agent/control.html --from-file=agent/schemas.py \
+  --from-file=eval/grader.py --from-file=eval/answers.py --from-file=eval/answers/payment-failure.json --from-file=eval/answers/db-down.json \
   --dry-run=client -o yaml | $K apply -f -
 $K apply -f deploy/k8s/archive.yaml
 $K -n incident-agent rollout restart deploy/incident-archive

@@ -31,8 +31,10 @@ spec:
           workingDir: /app
           command: [sh, -c, "pip install -q --no-cache-dir fastapi==0.168.1 uvicorn==0.58.0 && exec uvicorn archive:from_env --factory --host 0.0.0.0 --port 8002"]
           env:
-            - {name: AGENT_API_URL, value: "https://agent-api.sunghoyaaa.com"}
+            - {name: AGENT_API_URL, value: "http://agent-api.incident-agent.svc:8000"}
             - {name: FAULT_SWITCH_URL, value: "http://fault-switch.incident-agent.svc:8001"}
+            - {name: ARCHIVE_SHOW_SINCE, value: "2026-12-22T07:41:07Z"}
+            - {name: ARCHIVE_INTERVAL_SEC, value: "5"}
             - {name: ARCHIVE_DB, value: /data/archive.db}
             - {name: ANSWERS_DIR, value: /app/eval/answers}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
@@ -50,7 +52,9 @@ spec:
             items:
               - {key: archive.py, path: archive.py}
               - {key: archive.html, path: archive.html}
+              - {key: control.html, path: control.html}
               - {key: schemas.py, path: schemas.py}
               - {key: grader.py, path: eval/grader.py}
               - {key: answers.py, path: eval/answers.py}
               - {key: payment-failure.json, path: eval/answers/payment-failure.json}
+              - {key: db-down.json, path: eval/answers/db-down.json}

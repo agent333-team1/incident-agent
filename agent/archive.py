@@ -103,7 +103,17 @@ class Store:
         return out
 
 
+def is_real(events: list[dict[str, Any]], started_at: str) -> bool:
+    """진짜 AI 가 조사했는지. 가짜 대본의 도구 호출은 예시 날짜(12/17)에 찍히고, 진짜는 조사한 날에 찍힌다."""
+    day = (started_at or "")[:10]
+    return any(e.get("type") == "tool_call" and str(e.get("at", ""))[:10] == day for e in events)
+
+
 def summary(row: dict[str, Any]) -> dict[str, Any]:
+    since = os.getenv("ARCHIVE_SHOW_SINCE", "")  # 이 시각 이후 조사만 기본 목록에 보인다 (지우지 않고 숨김)
+    row["shown"] = not since or str(row.get("started_at", "")) >= since
+    if "events" in row:
+        row["real"] = is_real(json.loads(row["events"]), row.get("started_at", ""))
     row = {k: v for k, v in row.items() if k != "events"}
     row["grade"] = json.loads(row["grade"]) if row.get("grade") else None
     return row
@@ -203,6 +213,10 @@ def create_app(store: Store, collector: Collector | None, interval: float = 30) 
     @app.get("/reports", include_in_schema=False)
     def page() -> FileResponse:
         return FileResponse(HERE / "archive.html", media_type="text/html; charset=utf-8")
+
+    @app.get("/reports/control", include_in_schema=False)
+    def control() -> FileResponse:
+        return FileResponse(HERE / "control.html", media_type="text/html; charset=utf-8")
 
     @app.get("/", include_in_schema=False)
     def root() -> RedirectResponse:
