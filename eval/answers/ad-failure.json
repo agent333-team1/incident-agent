@@ -15,5 +15,6 @@
     "frontend"
   ],
   "expect_uncertain": false,
+  "owners": ["service"],
   "observed": "ad 에러율 최대 13%, GetAds UNAVAILABLE. 앞쪽 구간에 직전 cart 장애의 redis 로그 5건이 섞임."
 }

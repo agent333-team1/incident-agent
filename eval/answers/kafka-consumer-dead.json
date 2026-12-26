@@ -17,5 +17,6 @@
     "fraud-detection"
   ],
   "expect_uncertain": false,
+  "owners": ["dependency"],
   "observed": "fraud-detection 처리량이 켜고 2분 뒤 0. 에러·느려짐 없음. 감시 놓침."
 }

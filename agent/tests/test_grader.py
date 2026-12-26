@@ -130,6 +130,24 @@ class RootCauseAndTrapTests(unittest.TestCase):
     def test_not_applicable_for_uncertain_scenario(self):
         self.assertEqual(grader.check_root_cause(uncertain_run(), DELETED).verdict, "n/a")
 
+    def test_alias_counts_as_culprit_only_when_whole_name_matches(self):
+        db = grader.Answer("DB", culprit="astronomy-db", traps=("product-catalog",), aliases=("postgresql", "postgres"))
+        j = grader.check_root_cause(good_run("PostgreSQL"), db)
+        self.assertEqual(j.verdict, "pass")
+        self.assertIn("별칭", j.detail)
+        self.assertEqual(grader.check_root_cause(good_run("astronomy-db"), db).verdict, "pass")
+        self.assertEqual(grader.check_root_cause(good_run("db"), db).verdict, "fail")  # 일부만 같으면 정답이 아니다
+        self.assertEqual(grader.check_trap(good_run("postgres"), db).verdict, "pass")
+
+
+class AliasAnswerTests(unittest.TestCase):
+    def test_aliases_must_not_be_traps_and_need_culprit(self):
+        with self.assertRaises(ValueError):
+            grader.Answer("DB", culprit="astronomy-db", traps=("product-catalog",), aliases=("Product-Catalog",))
+        with self.assertRaises(ValueError):
+            grader.Answer("DEL", expect_uncertain=True, aliases=("x",))
+        self.assertFalse(grader.Answer("S1", culprit="payment").is_culprit(None))
+
 
 class EvidenceTests(unittest.TestCase):
     def test_all_ids_exist(self):
