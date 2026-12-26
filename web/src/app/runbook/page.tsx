@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Btn, Card } from "@/components/ui";
+import { toLocalTimes } from "@/lib/localTime";
+import { easyWords } from "@/lib/plainText";
 import {
   EDITABLE,
   FIELD_LABEL,
@@ -51,6 +53,16 @@ function sourceText(source: string) {
   if (source === "manual") return "사람이 직접 추가";
   if (source === "seed") return "미리 넣은 사례 카드";
   return `조사 ${source} 에서 처음 저장`;
+}
+
+/** 카드 글을 보여 줄 때만: 글 속 서버 시각(UTC)은 한국 시간으로, 어려운 말은 쉽게. 수정 칸에는 원문을 둔다 */
+function shown(card: RunbookEntry, text: string | null | undefined) {
+  return text ? easyWords(toLocalTimes(text, card.created_at)) : "";
+}
+
+/** 승인 횟수. 사람이 직접 넣은 카드는 승인받은 조사가 없어서 "직접 추가"로 보여 준다 */
+function hitsText(card: RunbookEntry) {
+  return card.source === "manual" ? "직접 추가" : `승인 ${card.hits}번`;
 }
 
 function errorText(e: unknown) {
@@ -151,6 +163,10 @@ export default function RunbookPage() {
 
   function saveEdit() {
     if (!selected) return;
+    if (!draft.cause.trim()) {
+      setNotice({ tone: "error", text: "원인은 비워 둘 수 없어요." });
+      return;
+    }
     const before = toDraft(selected);
     const changed = Object.fromEntries(EDITABLE.filter((f) => draft[f] !== before[f]).map((f) => [f, draft[f]]));
     if (Object.keys(changed).length === 0) {
@@ -283,15 +299,15 @@ export default function RunbookPage() {
                   <span className="truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600">
                     {c.signature || "(오류 문구 없음)"}
                   </span>
-                  <span className="ml-auto shrink-0 text-xs text-slate-500">승인 {c.hits}번</span>
+                  <span className="ml-auto shrink-0 text-xs text-slate-500">{hitsText(c)}</span>
                 </div>
                 <p className="mt-2 line-clamp-2 text-slate-700">
                   <span className="mr-2 text-slate-500">원인</span>
-                  {c.cause || "-"}
+                  {shown(c, c.cause) || "-"}
                 </p>
                 <p className="line-clamp-1 text-slate-700">
                   <span className="mr-2 text-slate-500">조치</span>
-                  {c.resolution || "-"}
+                  {shown(c, c.resolution) || "-"}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">마지막 발생 {when(c.last_seen)}</p>
               </button>
@@ -445,7 +461,7 @@ function CardDetail({
         <div className="min-w-0">
           <h2 className="text-xl font-bold">{card.service}</h2>
           <p className="mt-1 text-sm text-slate-600">
-            경보 {card.rule || "-"} · 승인 {card.hits}번 · 마지막 발생 {when(card.last_seen)}
+            경보 {card.rule || "-"} · {hitsText(card)} · 마지막 발생 {when(card.last_seen)}
           </p>
         </div>
         {!editing && (
@@ -474,7 +490,7 @@ function CardDetail({
               rows={f === "how_to_check" ? 3 : 2}
             />
           ) : (
-            <p className="whitespace-pre-wrap leading-6">{card[f] || <span className="text-slate-400">-</span>}</p>
+            <p className="whitespace-pre-wrap leading-6">{shown(card, card[f]) || <span className="text-slate-400">-</span>}</p>
           )}
         </Field>
       ))}
