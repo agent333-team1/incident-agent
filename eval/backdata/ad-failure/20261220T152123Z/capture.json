@@ -1,0 +1,23 @@
+{
+ "scenario": "ad-failure",
+ "began_at": "2026-12-20T15:19:21Z",
+ "ended_at": "2026-12-20T15:32:56Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 111,
+  "log_total": 111,
+  "traces": {
+   "ad": {
+    "searched": 60,
+    "with_error": 5
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}

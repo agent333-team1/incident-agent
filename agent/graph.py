@@ -111,8 +111,7 @@ async def agent(inp: AgentInput) -> dict:
     if inp["name"] == "infra" and infra.enabled():
         return await run_infra(inp["alert"], inp["scope"])
     if inp["name"] == "service" and service.enabled():
-        report, calls = await service.run(s.Alert(**inp["alert"]), s.Scope(**inp["scope"]), get_stream_writer())
-        return {"reports": [report.model_dump(mode="json")], "tool_calls": calls}
+        return await run_service(inp["alert"], inp["scope"])
     if inp["name"] == "dependency" and dependency.enabled():
         return await run_dependency(inp["alert"], inp["scope"])
     events = fake.agent(inp["name"], inp["found"])
@@ -121,6 +120,18 @@ async def agent(inp: AgentInput) -> dict:
     assert isinstance(done, s.AgentDone)
     return {"reports": [done.report.model_dump(mode="json")],
             "tool_calls": sum(isinstance(e, s.ToolCall) for e in events), "records": records_in(events)}
+
+
+async def run_service(alert: dict, scope: dict, **again) -> dict:
+    """진짜 서비스 담당을 돌린다. 지휘관이 근거의 시각과 내용을 볼 수 있게 조회한 기록도 함께 넘긴다."""
+    write, events = get_stream_writer(), []
+
+    def send(event: s.Event) -> None:
+        events.append(event)
+        write(event)
+
+    report, calls = await service.run(s.Alert(**alert), s.Scope(**scope), send, **again)
+    return {"reports": [report.model_dump(mode="json")], "tool_calls": calls, "records": records_in(events)}
 
 
 async def run_infra(alert: dict, scope: dict, **again) -> dict:
@@ -196,7 +207,7 @@ async def retry(state: State) -> dict:
     ask = state.get("next_retry")
     name = ask["agent"] if ask else next(r.agent for r in reversed(latest(reports)) if r.unknowns)
     round = len(state["retries"]) + 1
-    real = {"infra": (infra, run_infra), "dependency": (dependency, run_dependency)}.get(name)
+    real = {"service": (service, run_service), "infra": (infra, run_infra), "dependency": (dependency, run_dependency)}.get(name)
     if real and real[0].enabled():
         left = next((r.unknowns for r in latest(reports) if r.agent == name), [])
         question = ((ask or {}).get("question") or "").strip() or f"확인하지 못한 것을 다시 봐 주세요: {'; '.join(left)}"
@@ -206,7 +217,7 @@ async def retry(state: State) -> dict:
         record = s.Retry(round=round, agent=name, question=question, answer=out["reports"][0]["conclusion"])
         return {**out, "retries": [record.model_dump(mode="json")]}
     events, record = fake.retry(round, name)
-    if ask:  # 다른 담당의 답은 아직 가짜 담당이 준다. 질문만 지휘관 AI 의 것으로 바꾼다
+    if ask:  # 키가 없어 진짜 담당을 못 쓰면 가짜 담당이 답한다. 질문만 지휘관 AI 의 것으로 바꾼다
         first = events[0]
         assert isinstance(first, s.RetryRequested)
         events[0] = first.model_copy(update={"question": ask["question"], "example": False})

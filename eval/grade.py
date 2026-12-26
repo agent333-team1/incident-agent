@@ -47,7 +47,10 @@ def render_agents(per_agent) -> str:
 
 
 def main() -> None:
-    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else runs.RUNS_DIR
+    main_for(Path(sys.argv[1]) if len(sys.argv) > 1 else runs.RUNS_DIR)
+
+
+def main_for(folder: Path) -> None:
     grades, per_agent, lines = grade_folder(folder)
     if not grades:
         print(f"{folder} 에 저장된 조사 결과가 없습니다")

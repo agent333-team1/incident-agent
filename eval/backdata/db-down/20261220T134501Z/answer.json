@@ -1,0 +1,70 @@
+{
+ "scenario": "db-down",
+ "description": "상품 DB(astronomy-db) 파드를 0개로 줄여 죽인다. product-catalog 가 DB 에 붙지 못해 실패한다. 정답 근거는 백데이터를 보고 채운다.",
+ "fault": {
+  "kind": "scale",
+  "namespace": "otel-demo",
+  "deployment": "astronomy-db",
+  "to": 0,
+  "back": 1
+ },
+ "culprit": "astronomy-db",
+ "traps": [
+  "product-catalog",
+  "frontend",
+  "frontend-proxy",
+  "checkout",
+  "recommendation"
+ ],
+ "expect_uncertain": false,
+ "watch": [
+  "product-catalog",
+  "frontend",
+  "checkout"
+ ],
+ "fault_on_at": "2026-12-20T13:45:01Z",
+ "fault_off_at": "2026-12-20T13:55:04Z",
+ "recovered_at": "2026-12-20T13:57:04Z",
+ "peak_while_on": {
+  "product-catalog": {
+   "error_ratio": 1.0,
+   "p95_ms": 11250.0
+  },
+  "frontend": {
+   "error_ratio": 0.3959,
+   "p95_ms": 2137.5
+  },
+  "checkout": {
+   "error_ratio": 1.0,
+   "p95_ms": 9250.0
+  }
+ },
+ "watcher_fired": true,
+ "split": "train",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_error_ratio",
+   "checkout span_p95_latency",
+   "flagd span_p95_latency",
+   "frontend span_error_ratio",
+   "frontend span_p95_latency",
+   "frontend-proxy span_error_ratio",
+   "frontend-proxy span_p95_latency",
+   "product-catalog span_error_ratio",
+   "product-catalog span_p95_latency",
+   "recommendation span_error_ratio",
+   "recommendation span_p95_latency"
+  ],
+  "first_alert_after_s": 134,
+  "caught_culprit": false
+ },
+ "case_card": {
+  "symptom": "product-catalog·checkout 에러율 100%, frontend 40%. product-catalog p95 11초. 켜고 2분 뒤 경보가 다섯 곳(product-catalog, frontend, frontend-proxy, checkout, recommendation)에서 한꺼번에 울린다.",
+  "cause": "astronomy-db 파드가 0개라 product-catalog가 DB에 붙지 못한다.",
+  "confusable": "product-catalog: 에러를 내는 것은 product-catalog지만 고장 난 것은 그 아래 DB다. frontend, checkout, recommendation은 product-catalog를 부르다 따라서 실패한다.",
+  "how_to_check": "product-catalog 로그 \"failed to query product\" 수백 건, checkout 로그 \"failed to get product\". 쿠버네티스에서 astronomy-db 사용 가능 파드 0개.",
+  "resolution": "astronomy-db를 1개로 되돌린다. 약 2분 뒤 정상."
+ },
+ "observed": "product-catalog·checkout 에러율 100%, 경보 다섯 곳 동시."
+}

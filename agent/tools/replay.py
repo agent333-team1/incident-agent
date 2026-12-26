@@ -6,7 +6,7 @@
   조회 도구와 에이전트 코드는 바꾸지 않는다. 도구마다 있는 "가져오기 함수" 자리(get_logs 의 search,
   Prometheus·Jaeger·쿠버네티스의 fetch)에 녹화 파일에서 답하는 함수를 끼운다.
 
-[읽는 파일] logs.json, metrics.json, traces.json, alert.json 만 읽는다.
+[읽는 파일] logs.json, metrics.json, traces.json (각각 .gz 로 압축), alert.json 만 읽는다.
   answer.json(정답)과 case_card 는 읽지 않는다. 에이전트가 정답을 보면 안 되기 때문이다 (README 의 규칙).
 
 [녹화에 없어서 답할 수 없는 것] 지어내지 않고, 실제 서버와 같은 모양의 "없음" 또는 "실패"로 답한다.
@@ -19,6 +19,7 @@
   쿠버네티스 녹화하지 않았다. 항상 조회 실패로 답한다.
 """
 
+import gzip
 import json
 import re
 from collections.abc import Callable
@@ -41,6 +42,10 @@ ALLOWED_GROUP_LABELS = {"service_name", "le"}
 
 
 def read_json(path: Path) -> Any:
+    """묶음 파일 하나. 큰 파일(logs·metrics·traces)은 <이름>.gz 로 압축돼 있어 그쪽을 먼저 본다."""
+    packed = path.with_name(path.name + ".gz")
+    if packed.exists():
+        return json.loads(gzip.decompress(packed.read_bytes()).decode("utf-8"))
     return json.loads(path.read_text(encoding="utf-8"))
 
 

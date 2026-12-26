@@ -37,6 +37,23 @@ def test_answer_file_name_must_match(tmp_path):
         answers.load("a", tmp_path)
 
 
+def test_every_answer_file_loads():
+    """녹화 정답지는 flag 대신 fault(파드 개수 바꾸기 등)를 쓸 수 있다. 재생 채점이 모든 정답지를 읽어야 한다."""
+    for path in sorted(answers.ANSWERS_DIR.glob("*.json")):
+        if answers.read(path).get("expect_no_alert"):  # 장애 아님(normal)은 채점기용이 아니다
+            continue
+        answer, _ = answers.load(path.stem)
+        assert answer.scenario == path.stem
+
+
+def test_answer_needs_flag_or_fault(tmp_path):
+    (tmp_path / "a.json").write_text(json.dumps({"scenario": "a", "culprit": "x"}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        answers.load("a", tmp_path)
+    (tmp_path / "a.json").write_text(json.dumps({"scenario": "a", "fault": {}, "culprit": "x"}), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].culprit == "x"
+
+
 def test_service_of_reads_prefix():
     assert service_of("payment: Charge 요청이 실패") == "payment"
     assert service_of("payment 자체 오류") == "payment"

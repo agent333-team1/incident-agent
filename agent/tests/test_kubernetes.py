@@ -180,7 +180,7 @@ class PodStatusTests(unittest.TestCase):
                                                        "finished_at": "2026-12-18T22:05:30.000Z"})
         self.assertEqual((container["state"], container["state_reason"]), ("waiting", "CrashLoopBackOff"))
         self.assertIn("재시작 3회", oom.summary)
-        self.assertIn("OOMKilled(exit 137)", oom.summary)
+        self.assertIn("마지막 종료 OOMKilled(exit 137, 12-18 22:05:30 UTC 종료)", oom.summary)  # 언제 죽었는지 (#58)
         self.assertIn("CrashLoopBackOff", oom.summary)
         self.assertRegex(oom.id, r"^k8s-payment-abc-status-2205-[0-9a-f]{6}$")
         self.assertIn("재시작한 파드 1개", out.summary)

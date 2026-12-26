@@ -1,0 +1,19 @@
+{
+  "scenario": "normal",
+  "description": "장애를 켜지 않은 평소 상태. 경보가 나면 거짓 경보다. 채점기(Answer)용이 아니라 백데이터 비교용.",
+  "fault": {
+    "kind": "none"
+  },
+  "culprit": null,
+  "traps": null,
+  "expect_uncertain": false,
+  "expect_no_alert": true,
+  "watch": [
+    "frontend",
+    "checkout",
+    "payment",
+    "product-catalog",
+    "cart"
+  ],
+  "observed": "에러 0. checkout p95 거짓 경보(요청이 아주 적음)."
+}

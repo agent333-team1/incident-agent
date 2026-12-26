@@ -46,6 +46,30 @@ def points(record: s.Record) -> list[tuple[str, float]]:
     return [(at, value) for at, value, _ in record.raw["points"] if value is not None]
 
 
+def with_finish_time(record: s.Record, start: datetime, end: datetime) -> s.Record:
+    """파드 상태 요약의 '마지막 종료' 에 종료 시각과 조사 구간 안팎을 붙인다.
+    예: r 마지막 종료 OOMKilled(exit 137, 12:31:20 UTC 종료 · 조사 구간 안)
+    지금 종료된 상태가 OOMKilled 면 "지금" 이라고 따로 적는다. 재시작을 반복하는 파드는 마지막 종료가 Error 이고
+    OOMKilled 는 현재 상태 쪽에만 보이기도 한다 (run-014)."""
+    parts = []
+    for c in record.raw.get("containers") or []:
+        last = c.get("last_terminated")
+        if last:
+            at = last.get("finished_at")
+            when = ""
+            if at:
+                t = common.parse_time(at)
+                where = "조사 구간 안" if start <= t <= end else "조사 구간 전" if t < start else "조사 구간 뒤"
+                when = f", {hms(t)} UTC 종료 · {where}"
+            parts.append(f"{c.get('name')} 마지막 종료 {last.get('reason') or 'unknown'}(exit {last.get('exit_code')}{when})")
+        if c.get("state") in ("waiting", "terminated") and c.get("state_reason"):
+            now = " (지금 메모리 한도를 넘어 종료된 상태)" if c["state_reason"] == "OOMKilled" else ""
+            parts.append(f"{c.get('name')} 현재 {c['state']} {c['state_reason']}{now}")
+    raw = record.raw
+    summary = f"{raw.get('pod')}: {raw.get('phase')}, 재시작 {raw.get('restart_count')}회" + ("; " + "; ".join(parts) if parts else "")
+    return record.model_copy(update={"summary": common.clean_text(summary, 400)})
+
+
 def changed_at(values: list[tuple[str, float]]) -> str | None:
     """마지막 값으로 바뀐 시각. 구간 내내 같으면 None."""
     for (_, before), (at, _) in zip(reversed(values[:-1]), reversed(values)):
@@ -170,7 +194,7 @@ class InfraTools:
             notes.append("재시작 횟수 기록이 없어 확인하지 못했다")
         elif not any("재시작" in r.summary for r in notable):
             notes.append("이 구간에 재시작 횟수가 늘어난 파드는 없다")
-        notable += self._termination_records(name, notes)
+        notable += self._termination_records(name, notes, start, end)
         if steady:
             notable.append(self._steady_record(steady, available.records[0], start, end))
         if not notable:
@@ -207,8 +231,9 @@ class InfraTools:
         return s.Record(id=ident, source="prometheus", at=sample.at, raw={"deployments": apps, "query": sample.raw["query"]},
                         summary=f"프로그램 {len(apps)}개는 파드 개수가 그대로이고 모두 실행 중: {', '.join(apps)}")
 
-    def _termination_records(self, name: str | None, notes: list[str]) -> list[s.Record]:
-        """쿠버네티스에서 본 종료 이유. 재시작했거나 정상이 아닌 파드만."""
+    def _termination_records(self, name: str | None, notes: list[str], start: datetime, end: datetime) -> list[s.Record]:
+        """쿠버네티스에서 본 종료 이유. 재시작했거나 정상이 아닌 파드만.
+        종료 시각을 요약에 함께 적는다. 시각이 없으면 AI 가 "누적 재시작 중 예전 것일 수 있다"며 원인과 잇지 못한다."""
         if not self.has_kubernetes:
             notes.append("종료 이유(OOMKilled 등)는 쿠버네티스 접속 정보가 없어 확인하지 못했다")
             return []
@@ -216,7 +241,7 @@ class InfraTools:
         if out.status == "error":
             notes.append(f"종료 이유는 확인하지 못했다: {out.summary}")
         pattern = re.compile(pod_pattern(name)) if name else None
-        return [r for r in out.records if (not pattern or pattern.fullmatch(r.raw["pod"]))
+        return [with_finish_time(r, start, end) for r in out.records if (not pattern or pattern.fullmatch(r.raw["pod"]))
                 and (r.raw["restart_count"] or r.raw["phase"] not in ("Running", "Succeeded")
                      or any(c["state"] == "waiting" for c in r.raw["containers"]))]
 

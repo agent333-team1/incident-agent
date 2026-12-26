@@ -1,0 +1,20 @@
+{
+  "scenario": "product-catalog-failure",
+  "description": "product-catalog 가 특정 상품 요청에 에러를 낸다. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "productCatalogFailure",
+    "on": "on",
+    "off": "off"
+  },
+  "culprit": null,
+  "traps": [],
+  "watch": [
+    "product-catalog",
+    "frontend",
+    "recommendation",
+    "checkout"
+  ],
+  "expect_uncertain": false,
+  "expect_no_alert": true,
+  "observed": "ser9 플래그 targeting 이 항상 off 라 장애가 나지 않음. 평소 상태 두 번째 표본."
+}

@@ -1,0 +1,54 @@
+{
+ "scenario": "product-catalog-failure",
+ "description": "product-catalog 가 특정 상품 요청에 에러를 낸다. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "productCatalogFailure",
+  "on": "on",
+  "off": "off"
+ },
+ "culprit": null,
+ "traps": [],
+ "watch": [
+  "product-catalog",
+  "frontend",
+  "recommendation",
+  "checkout"
+ ],
+ "expect_uncertain": false,
+ "fault": {
+  "kind": "flag",
+  "name": "productCatalogFailure",
+  "on": "on",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T14:46:09Z",
+ "fault_off_at": "2026-12-20T14:56:13Z",
+ "recovered_at": "2026-12-20T15:00:14Z",
+ "peak_while_on": {
+  "product-catalog": {
+   "p95_ms": 44.2476
+  },
+  "frontend": {
+   "p95_ms": 43.4574
+  },
+  "recommendation": {
+   "p95_ms": 5.25
+  },
+  "checkout": {
+   "p95_ms": 1970.0
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "test",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency"
+  ],
+  "first_alert_after_s": 9,
+  "caught_culprit": false
+ },
+ "expect_no_alert": true,
+ "observed": "ser9 플래그 targeting 이 항상 off 라 장애가 나지 않음. 평소 상태 두 번째 표본."
+}
