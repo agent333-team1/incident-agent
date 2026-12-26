@@ -142,6 +142,19 @@ class CheckDecision(unittest.TestCase):
         done = [s.Retry(round=1, agent="dependency", question=retry()["retry"]["question"], answer="없음")]
         self.assertEqual(check(retry(), retries=done, left=1).kind, "uncertain")
 
+    def test_fallback_asks_the_agent_who_can_answer(self):
+        # 판단이 거절되면 "서비스 담당 확인 필요"라고 적은 인프라가 아니라 서비스 담당에게 묻는다 (#59, run-013)
+        infra = s.AgentReport(agent="infra", conclusion="x", suspects=[], ruled_out=[],
+                              unknowns=["에러가 호출 실패인지 확인 필요(트레이스·로그, 서비스 담당)"])
+        d = check(diagnose(confidence="medium"), reports=[infra])
+        self.assertEqual((d.kind, d.retry_agent), ("retry", "service"))
+
+    def test_fallback_does_not_ask_the_same_agent_twice(self):
+        # 말만 조금 바뀐 같은 질문이 되풀이되지 않게 한다 (#59, run-011)
+        infra = s.AgentReport(agent="infra", conclusion="x", suspects=[], ruled_out=[], unknowns=["짧은 메모리 급증 여부"])
+        done = [s.Retry(round=1, agent="infra", question="기록으로 확인해 주세요: 메모리 급증을 놓쳤는지", answer="확인 못 함")]
+        self.assertEqual(check(diagnose(confidence="medium"), reports=[infra], retries=done, left=1).kind, "uncertain")
+
     def test_retry_kept(self):
         d = check(retry(agent="infra", question="payment 파드가 14:05 전후로 재시작했는지"))
         self.assertEqual((d.kind, d.retry_agent), ("retry", "infra"))
@@ -284,6 +297,24 @@ class Graph(unittest.IsolatedAsyncioTestCase):
         events = await self.run_graph(FakeClient(RuntimeError("키 오류")), ["approved"])
         self.assertEqual(events[-1].outcome, "recovered")
         self.assertEqual(len(events), 28)  # 키가 없을 때와 같은 흐름
+
+    async def test_ai_failure_is_tried_again(self):
+        events = await self.run_graph(FakeClient(RuntimeError("시간 초과"), diagnose(), PLAN), ["approved"])
+        self.assertFalse(next(e for e in events if e.type == "analysis_done").example)
+
+    async def test_ai_failure_with_real_agents_never_gives_example_answer(self):
+        # 진짜 담당이 조사했는데 지휘관 AI 가 실패하면 준비된 payment 결론 대신 원인 불확실로 넘긴다
+        async def infra_run(alert, scope, write, **again):
+            return s.AgentReport(agent="infra", conclusion="x", ruled_out=[], unknowns=["x"], suspects=[
+                s.Suspect(cause="astronomy-db: 꺼짐", confidence="high", evidence_ids=["a", "b"])]), 1
+
+        with mock.patch.object(graph.infra, "enabled", return_value=True), \
+                mock.patch.object(graph.infra, "run", infra_run):
+            events = await self.run_graph(FakeClient(RuntimeError("1"), RuntimeError("2")), [])
+        self.assertNotIn("analysis_done", [e.type for e in events])
+        found = next(e for e in events if e.type == "cause_uncertain")
+        self.assertIn("astronomy-db: 꺼짐", [c.cause for c in found.candidates])
+        self.assertEqual(events[-1].outcome, "uncertain")
 
     async def test_no_key_uses_rules(self):
         events = []
