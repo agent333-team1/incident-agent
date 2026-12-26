@@ -255,7 +255,9 @@ def pod_record(item: dict[str, Any], namespace: str) -> s.Record:
                                 "finished_at": common.format_time(finished) if finished else None} if last else None,
         })
         if last:
-            notes.append(f"{cs.get('name')} 마지막 종료 {last.get('reason') or 'unknown'}(exit {last.get('exitCode')})")
+            # 종료 시각을 같이 적는다. 재시작이 쌓인 파드는 이번 장애 때 죽은 건지 예전 기록인지 이것으로 가린다 (#58)
+            end = f", {finished:%m-%d %H:%M:%S} UTC 종료" if finished else ""
+            notes.append(f"{cs.get('name')} 마지막 종료 {last.get('reason') or 'unknown'}(exit {last.get('exitCode')}{end})")
         if current in ("waiting", "terminated") and current_info.get("reason"):
             notes.append(f"{cs.get('name')} 현재 {current} {current_info['reason']}")
     phase = status.get("phase") or "unknown"
