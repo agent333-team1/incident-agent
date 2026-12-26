@@ -206,3 +206,12 @@ def test_same_request_gives_same_ids(box, scope):
 def test_kubernetes_is_not_recorded(box, scope):
     out = box.execute("get_pod_status", {}, scope)
     assert out.status == "error" and "녹화하지 않아" in out.summary
+
+
+def test_read_json_prefers_gzip(tmp_path):
+    import gzip as gz
+    from tools import replay as rp
+    (tmp_path / "logs.json.gz").write_bytes(gz.compress(b'{"hits": [1]}'))
+    (tmp_path / "alert.json").write_text('{"alerts": []}', encoding="utf-8")
+    assert rp.read_json(tmp_path / "logs.json") == {"hits": [1]}
+    assert rp.read_json(tmp_path / "alert.json") == {"alerts": []}

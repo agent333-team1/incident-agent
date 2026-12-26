@@ -1,0 +1,27 @@
+{
+ "scenario": "payment-down",
+ "began_at": "2026-12-20T14:29:02Z",
+ "ended_at": "2026-12-20T14:44:06Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 122,
+  "log_total": 122,
+  "traces": {
+   "payment": {
+    "searched": 0,
+    "with_error": 0
+   },
+   "checkout": {
+    "searched": 21,
+    "with_error": 20
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}

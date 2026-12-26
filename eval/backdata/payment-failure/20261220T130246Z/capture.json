@@ -1,0 +1,27 @@
+{
+ "scenario": "payment-failure",
+ "began_at": "2026-12-20T13:00:45Z",
+ "ended_at": "2026-12-20T13:15:19Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 132,
+  "log_total": 132,
+  "traces": {
+   "payment": {
+    "searched": 33,
+    "with_error": 16
+   },
+   "checkout": {
+    "searched": 34,
+    "with_error": 16
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 1
+   }
+  },
+  "incidents": 0
+ }
+}

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>장애 조작</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--panel:light-dark(#e3e8ec,#23292e);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#4a535b,#a7b0b8);--line:light-dark(#c3cbd2,#38414a);--red:#e8251a;--ok:light-dark(#0f7a3a,#5fd38d);--card:light-dark(#ffffff,#1c2126)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Apple SD Gothic Neo","Malgun Gothic",Inter,system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:0 24px}
+header{background:var(--panel);padding:26px 0 20px}header h1{margin:0;font-size:clamp(26px,4vw,36px)}header p{margin:8px 0 0;color:var(--mute)}
+header a{color:inherit}
+h2{font-size:20px;margin:0 0 12px}
+section{padding:22px 0;border-top:1px solid var(--line)}
+.demo{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{border:2px solid var(--line);border-radius:10px;padding:18px;background:var(--card)}
+.card.on{border-color:var(--red)}
+.card h3{margin:0;font-size:22px}.card .id{color:var(--mute);font-size:14px}
+.card p{margin:8px 0 14px;color:var(--mute);font-size:15px}
+.state{font-weight:700}.on .state{color:var(--red)}
+button{font:inherit;font-weight:600;padding:9px 18px;border-radius:8px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.off{background:transparent;color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:start;padding:8px 10px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--mute)}
+tr.on td:first-child{color:var(--red);font-weight:700}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.note{font-size:13px;color:var(--mute)}
+#msg{min-height:1.5em;color:var(--mute);margin-top:10px}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>장애 조작</h1><p>장애를 켜면 에이전트가 바로 조사를 시작합니다. 켠 장애는 10분 뒤 저절로 꺼집니다. 결과는 <a href="/reports">조사 기록 보관소</a>에 30초 안에 나타납니다.</p></div></header>
+<main class="wrap">
+<section><h2>오늘 시연</h2><div class="demo" id="demo"></div><div id="msg" role="status"></div></section>
+<section><h2>전체 장애</h2><table><thead><tr><th>상태</th><th>장애</th><th>이름</th><th>켠 시각</th><th>남은 시간</th><th>조사</th><th></th></tr></thead><tbody id="all"></tbody></table>
+<div class="row"><button class="off" id="reset">모두 끄기</button><span class="note">켜진 장애를 한 번에 끄고 정상으로 되돌립니다.</span></div></section>
+</main>
+<script>
+const DEMO = {'db-down': '상품 DB(astronomy-db) 파드를 0개로 내립니다. 여러 서비스에서 동시에 알림이 울립니다.',
+              'payment-failure': '결제 서비스가 결제 요청 일부를 "Invalid token" 으로 거절합니다.'};
+const AUTO_OFF = 600;
+const runs = JSON.parse(localStorage.getItem('fault-runs') || '{}');
+let faults = [], reports = [];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const kst = t => t ? new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul'}) : '';
+function left(f) {
+  if (!f.active || !f.on_at) return '';
+  const s = Math.max(0, Math.round(AUTO_OFF - (Date.now() - new Date(f.on_at)) / 1000));
+  return `${Math.floor(s / 60)}분 ${s % 60}초`;
+}
+function runLink(f) {
+  const r = runs[f.id];
+  if (!r) return '';
+  const hit = reports.find(x => x.run_id === r.run_id && new Date(x.started_at) >= new Date(r.on_at) - 60000);
+  return hit ? `<a href="/reports#${encodeURIComponent(hit.key)}">${esc(r.run_id)} 결과 보기</a>` : `<span class="note">${esc(r.run_id)} 조사 중</span>`;
+}
+function draw() {
+  $('#demo').innerHTML = Object.keys(DEMO).map(id => {
+    const f = faults.find(x => x.id === id) || {id, name: id};
+    return `<div class="card ${f.active ? 'on' : ''}"><h3>${esc(f.name)}</h3><div class="id">${esc(id)} · <span class="state">${f.active ? '켜짐 ' + kst(f.on_at) : '꺼짐'}</span></div>
+      <p>${esc(DEMO[id])}</p><div class="row">${f.active ? `<button class="off" data-off="${esc(id)}">끄기</button><span class="note">남은 ${left(f)}</span>` : `<button data-on="${esc(id)}">켜기</button>`} ${runLink(f)}</div></div>`;
+  }).join('');
+  $('#all').innerHTML = faults.map(f => `<tr class="${f.active ? 'on' : ''}"><td>${f.active ? '켜짐' : '꺼짐'}</td><td>${esc(f.id)}</td><td>${esc(f.name)}</td><td>${kst(f.on_at)}</td><td>${left(f)}</td><td>${runLink(f)}</td>
+    <td>${f.active ? `<button class="off" data-off="${esc(f.id)}">끄기</button>` : `<button data-on="${esc(f.id)}">켜기</button>`}</td></tr>`).join('');
+  document.querySelectorAll('[data-on]').forEach(b => b.onclick = () => act(b, b.dataset.on, 'on'));
+  document.querySelectorAll('[data-off]').forEach(b => b.onclick = () => act(b, b.dataset.off, 'off'));
+}
+async function act(button, id, what) {
+  if (what === 'on' && faults.some(f => f.active) && !confirm('이미 켜진 장애가 있습니다. 하나씩만 켜는 것이 좋습니다. 그래도 켤까요?')) return;
+  button.disabled = true;
+  $('#msg').textContent = `${id} ${what === 'on' ? '켜는' : '끄는'} 중...`;
+  try {
+    const res = await fetch(`/faults/${encodeURIComponent(id)}/${what}`, {method: 'POST'});
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail || res.status);
+    if (what === 'on' && body.run_id) { runs[id] = {run_id: body.run_id, on_at: body.on_at}; localStorage.setItem('fault-runs', JSON.stringify(runs)); }
+    $('#msg').textContent = what === 'on' ? `${id} 를 켰습니다. 조사 ${body.run_id || ''} 시작.` : `${id} 를 껐습니다. 정상으로 돌아오는지 지켜봐 주세요.`;
+  } catch (e) { $('#msg').textContent = `${id} ${what === 'on' ? '켜기' : '끄기'} 실패: ${e.message}`; }
+  await load();
+}
+$('#reset').onclick = async () => {
+  if (!confirm('켜진 장애를 모두 끌까요?')) return;
+  const res = await fetch('/faults/reset', {method: 'POST'});
+  $('#msg').textContent = res.ok ? '모두 껐습니다.' : `모두 끄기 실패: ${res.status}`;
+  await load();
+};
+async function load() {
+  try {
+    faults = await (await fetch('/faults')).json();
+    reports = await (await fetch('/reports/api/runs')).json();
+  } catch (e) { $('#msg').textContent = `상태를 읽지 못했습니다: ${e.message}`; }
+  draw();
+}
+load(); setInterval(load, 5000); setInterval(draw, 1000);
+</script>
+</body>
+</html>

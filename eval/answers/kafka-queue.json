@@ -1,0 +1,21 @@
+{
+  "scenario": "kafka-queue",
+  "description": "Kafka 큐에 문제가 생겨 주문 뒤 처리(accounting, fraud-detection)가 밀린다. 손님 화면에는 거의 드러나지 않는 조용한 장애. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "kafkaQueueProblems",
+    "on": "5sec",
+    "off": "off"
+  },
+  "culprit": "kafka",
+  "traps": [
+    "checkout",
+    "fraud-detection"
+  ],
+  "expect_uncertain": false,
+  "watch": [
+    "checkout",
+    "accounting",
+    "fraud-detection"
+  ],
+  "observed": "fraud-detection p95 9.75초, checkout p95 한때 15초, 에러율 거의 그대로. fraud-detection 로그 Consumer processing delayed."
+}

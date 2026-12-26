@@ -1,0 +1,119 @@
+{
+ "source": "incident-watcher 로그 (알림 창구는 에이전트 서버가 없어 502, 사건 기록 없음)",
+ "window": [
+  "2026-12-20T15:19:23Z",
+  "2026-12-20T15:36:26Z"
+ ],
+ "alerts": [
+  {
+   "at": "2026-12-20T15:20:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:20:49Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:21:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:21:49Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:22:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:22:49Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:23:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:23:49Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:24:19Z",
+   "service": "ad",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:24:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:26:19Z",
+   "service": "ad",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:26:49Z",
+   "service": "ad",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:27:19Z",
+   "service": "ad",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:27:49Z",
+   "service": "ad",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:28:19Z",
+   "service": "ad",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:28:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:28:49Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:29:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:29:49Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:30:19Z",
+   "service": "ad",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T15:30:19Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T15:30:49Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  }
+ ]
+}

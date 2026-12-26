@@ -1,0 +1,236 @@
+[
+ {
+  "scenario": "ad-failure",
+  "recording": 1,
+  "split": "train",
+  "path": "ad-failure/20261220T152123Z",
+  "culprit": "ad",
+  "traps": [
+   "frontend"
+  ],
+  "fault_on_at": "2026-12-20T15:21:23Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": true
+ },
+ {
+  "scenario": "cart-failure",
+  "recording": 1,
+  "split": "train",
+  "path": "cart-failure/20261220T150216Z",
+  "culprit": "cart",
+  "traps": [
+   "checkout"
+  ],
+  "fault_on_at": "2026-12-20T15:02:16Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "db-down",
+  "recording": 1,
+  "split": "train",
+  "path": "db-down/20261220T134501Z",
+  "culprit": "astronomy-db",
+  "traps": [
+   "product-catalog",
+   "frontend",
+   "frontend-proxy",
+   "checkout",
+   "recommendation"
+  ],
+  "fault_on_at": "2026-12-20T13:45:01Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "db-down",
+  "recording": 2,
+  "split": "test",
+  "path": "db-down/20261220T170112Z",
+  "culprit": "astronomy-db",
+  "traps": [
+   "product-catalog",
+   "frontend",
+   "frontend-proxy",
+   "checkout",
+   "recommendation"
+  ],
+  "fault_on_at": "2026-12-20T17:01:12Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "kafka-consumer-dead",
+  "recording": 1,
+  "split": "test",
+  "path": "kafka-consumer-dead/20261220T155005Z",
+  "culprit": "fraud-detection",
+  "traps": [
+   "checkout",
+   "accounting"
+  ],
+  "fault_on_at": "2026-12-20T15:50:05Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "kafka-queue",
+  "recording": 1,
+  "split": "train",
+  "path": "kafka-queue/20261220T133057Z",
+  "culprit": "kafka",
+  "traps": [
+   "checkout",
+   "fraud-detection"
+  ],
+  "fault_on_at": "2026-12-20T13:30:57Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "kafka-queue",
+  "recording": 2,
+  "split": "test",
+  "path": "kafka-queue/20261220T164807Z",
+  "culprit": "kafka",
+  "traps": [
+   "checkout",
+   "fraud-detection"
+  ],
+  "fault_on_at": "2026-12-20T16:48:07Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "normal",
+  "recording": 1,
+  "split": "test",
+  "path": "normal/20261220T135921Z",
+  "culprit": null,
+  "traps": null,
+  "fault_on_at": "2026-12-20T13:59:21Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "payment-down",
+  "recording": 1,
+  "split": "test",
+  "path": "payment-down/20261220T143103Z",
+  "culprit": "payment",
+  "traps": [
+   "checkout"
+  ],
+  "fault_on_at": "2026-12-20T14:31:03Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "payment-failure",
+  "recording": 1,
+  "split": "train",
+  "path": "payment-failure/20261220T130246Z",
+  "culprit": "payment",
+  "traps": [
+   "checkout"
+  ],
+  "fault_on_at": "2026-12-20T13:02:46Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": true
+ },
+ {
+  "scenario": "payment-failure",
+  "recording": 2,
+  "split": "test",
+  "path": "payment-failure/20261220T161814Z",
+  "culprit": "payment",
+  "traps": [
+   "checkout"
+  ],
+  "fault_on_at": "2026-12-20T16:18:14Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": true
+ },
+ {
+  "scenario": "payment-unreachable",
+  "recording": 1,
+  "split": "test",
+  "path": "payment-unreachable/20261220T141557Z",
+  "culprit": "checkout",
+  "traps": [
+   "payment"
+  ],
+  "fault_on_at": "2026-12-20T14:15:57Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": true
+ },
+ {
+  "scenario": "product-catalog-failure",
+  "recording": 1,
+  "split": "test",
+  "path": "product-catalog-failure/20261220T144609Z",
+  "culprit": null,
+  "traps": [],
+  "fault_on_at": "2026-12-20T14:46:09Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "product-catalog-lock",
+  "recording": 1,
+  "split": "train",
+  "path": "product-catalog-lock/20261220T131721Z",
+  "culprit": "product-catalog",
+  "traps": [
+   "frontend",
+   "frontend-proxy",
+   "checkout"
+  ],
+  "fault_on_at": "2026-12-20T13:17:21Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": true
+ },
+ {
+  "scenario": "product-catalog-lock",
+  "recording": 2,
+  "split": "test",
+  "path": "product-catalog-lock/20261220T163301Z",
+  "culprit": "product-catalog",
+  "traps": [
+   "frontend",
+   "frontend-proxy",
+   "checkout"
+  ],
+  "fault_on_at": "2026-12-20T16:33:01Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": true
+ },
+ {
+  "scenario": "recommendation-cache",
+  "recording": 1,
+  "split": "train",
+  "path": "recommendation-cache/20261220T153459Z",
+  "culprit": "recommendation",
+  "traps": [
+   "frontend",
+   "frontend-proxy"
+  ],
+  "fault_on_at": "2026-12-20T15:34:59Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ },
+ {
+  "scenario": "traffic-flood",
+  "recording": 1,
+  "split": "test",
+  "path": "traffic-flood/20261220T160426Z",
+  "culprit": null,
+  "traps": [
+   "frontend",
+   "frontend-proxy"
+  ],
+  "fault_on_at": "2026-12-20T16:04:26Z",
+  "watcher_fired": true,
+  "watcher_caught_culprit": false
+ }
+]

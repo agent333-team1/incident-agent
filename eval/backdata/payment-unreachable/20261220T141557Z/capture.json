@@ -1,0 +1,27 @@
+{
+ "scenario": "payment-unreachable",
+ "began_at": "2026-12-20T14:13:56Z",
+ "ended_at": "2026-12-20T14:29:00Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 140,
+  "log_total": 140,
+  "traces": {
+   "checkout": {
+    "searched": 30,
+    "with_error": 29
+   },
+   "payment": {
+    "searched": 0,
+    "with_error": 0
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}

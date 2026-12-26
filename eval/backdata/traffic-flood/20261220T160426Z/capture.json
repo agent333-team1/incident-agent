@@ -1,0 +1,31 @@
+{
+ "scenario": "traffic-flood",
+ "began_at": "2026-12-20T16:02:25Z",
+ "ended_at": "2026-12-20T16:15:43Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 74,
+  "log_total": 74,
+  "traces": {
+   "frontend-proxy": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "product-catalog": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "recommendation": {
+    "searched": 60,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}

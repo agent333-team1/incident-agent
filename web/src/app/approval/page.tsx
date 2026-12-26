@@ -60,7 +60,7 @@ export default function ApprovalPage() {
   return (
     <div>
       <PageHead
-        eyebrowExtra={waiting ? <WaitTimer /> : undefined}
+        eyebrowExtra={waiting ? <WaitTimer key={request.round} since={request.at} /> : undefined}
         eyebrow={
           decided
             ? decided.decision === "approved"

@@ -4,6 +4,7 @@
   scenario          시나리오 이름 (파일 이름과 같게)
   description       사람이 읽는 설명
   flag              장애를 켜고 끄는 flagd 플래그 {name, on, off}. 반복 실험 스크립트가 쓴다
+  fault             flagd 가 아닌 장애(파드 개수 바꾸기 등) {kind, namespace, deployment, to, back}. flag 와 둘 중 하나는 있어야 한다
   culprit           근본 원인 서비스 (원인 불확실 시나리오는 null)
   traps             원인으로 지목하면 안 되는 서비스들 (모르면 null)
   expect_uncertain  핵심 기록을 지운 시나리오라 "원인 불확실"이 정답이면 true
@@ -20,9 +21,10 @@ ANSWERS_DIR = Path(__file__).resolve().parent / "answers"
 
 def read(path: str | Path) -> dict:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    for key in ("scenario", "flag"):
-        if key not in data:
-            raise ValueError(f"{path}: {key} 칸이 없습니다")
+    if "scenario" not in data:
+        raise ValueError(f"{path}: scenario 칸이 없습니다")
+    if "flag" not in data and "fault" not in data:
+        raise ValueError(f"{path}: flag 나 fault 칸이 없습니다")
     return data
 
 

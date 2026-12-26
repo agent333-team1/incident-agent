@@ -1,0 +1,70 @@
+{
+ "scenario": "product-catalog-lock",
+ "description": "상품 목록(product-catalog)이 DB 잠금 경쟁을 흉내 내어 느려진다. 손님에게는 상품 화면(frontend)이 느린 것으로 보인다. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "productCatalogLockContention",
+  "on": "on",
+  "off": "off"
+ },
+ "culprit": "product-catalog",
+ "traps": [
+  "frontend",
+  "frontend-proxy",
+  "checkout"
+ ],
+ "expect_uncertain": false,
+ "watch": [
+  "product-catalog",
+  "frontend",
+  "checkout"
+ ],
+ "fault": {
+  "kind": "flag",
+  "name": "productCatalogLockContention",
+  "on": "on",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T13:17:21Z",
+ "fault_off_at": "2026-12-20T13:27:24Z",
+ "recovered_at": "2026-12-20T13:28:54Z",
+ "peak_while_on": {
+  "product-catalog": {
+   "p95_ms": 15000.0,
+   "error_ratio": 0.1505
+  },
+  "frontend": {
+   "p95_ms": 13500.0,
+   "error_ratio": 0.0805
+  },
+  "checkout": {
+   "p95_ms": 9500.0
+  }
+ },
+ "watcher_fired": true,
+ "split": "train",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency",
+   "flagd span_p95_latency",
+   "frontend span_error_ratio",
+   "frontend span_p95_latency",
+   "frontend-proxy span_error_ratio",
+   "frontend-proxy span_p95_latency",
+   "product-catalog span_error_ratio",
+   "product-catalog span_p95_latency",
+   "recommendation span_error_ratio",
+   "recommendation span_p95_latency"
+  ],
+  "first_alert_after_s": 113,
+  "caught_culprit": true
+ },
+ "case_card": {
+  "symptom": "product-catalog p95가 수 ms에서 15초, frontend p95 13.5초, checkout p95 9.5초. 에러율도 product-catalog 15%, frontend 8%까지 오른다. 켜고 2분 뒤 감시 경보(product-catalog, frontend-proxy 응답 시간).",
+  "cause": "product-catalog의 DB(astronomy-db) 조회가 잠금 경합으로 오래 걸린다(productCatalogLockContention).",
+  "confusable": "frontend, frontend-proxy: 느려짐이 입구에서 가장 크게 보이지만 시간은 product-catalog → astronomy-db 구간에서 쓰인다.",
+  "how_to_check": "product-catalog 로그 \"slow query on catalog.products: GetProduct took 29.029s\"가 수백 건. 가장 느린 트레이스(약 30초)에서 product-catalog → astronomy-db 스팬이 시간 대부분을 차지한다.",
+  "resolution": "productCatalogLockContention 플래그를 끈다."
+ },
+ "observed": "product-catalog p95 15초, slow query GetProduct 29초."
+}

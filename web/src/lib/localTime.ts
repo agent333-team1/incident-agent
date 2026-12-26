@@ -2,6 +2,7 @@
 // 숫자를 AI 가 직접 계산하면 틀릴 수 있어서 화면에서 바꾼다.
 
 import type { AgentEvent } from "./agent";
+import { easyWords } from "./plainText";
 
 const TIME =
   /(?<![\d:.-])(?:(\d{4}-)?(\d{2})-(\d{2})([T ]))?([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?(?: ?(?:\(UTC\)|UTC|Z)(?![A-Za-z]))?(?![\d:])/g;
@@ -29,10 +30,13 @@ export function toLocalTimes(text: string, base: string): string {
     .replace(/ ?\(UTC\)/g, "");
 }
 
-/** AI 가 쓴 문장이 든 칸만 바꾼다. 기록 원문(summary, records)과 예시 값은 그대로 둔다 */
+/** AI 가 쓴 문장이 든 칸만 바꾼다: 시각은 보는 사람의 시간대로, 전문 용어는 쉬운 말로.
+ *  기록 원문(summary, records)과 예시 값은 그대로 둔다 */
 export function localizeEvent(e: AgentEvent): AgentEvent {
+  const t = (text: string) => easyWords(toLocalTimes(text, e.at));
+  // 복구 확인은 아직 예시(데모)지만, 실행 기록에 AI 가 쓴 복구안 제목이 그대로 들어온다
+  if (e.type === "recovery_checked") return { ...e, log: e.log.map((l) => ({ ...l, text: t(l.text) })) };
   if (e.example) return e;
-  const t = (text: string) => toLocalTimes(text, e.at);
   switch (e.type) {
     case "tool_call":
       return { ...e, thought: t(e.thought) };
@@ -68,13 +72,19 @@ export function localizeEvent(e: AgentEvent): AgentEvent {
         retries: e.retries.map((x) => ({ ...x, question: t(x.question), answer: t(x.answer) })),
       };
     case "approval_requested":
-      return { ...e, plan: { title: t(e.plan.title), effect: t(e.plan.effect), risk: t(e.plan.risk), undo: t(e.plan.undo), reason: t(e.plan.reason) } };
+      return {
+        ...e,
+        plan: { title: t(e.plan.title), effect: t(e.plan.effect), risk: t(e.plan.risk), undo: t(e.plan.undo), reason: t(e.plan.reason) },
+        other_options: e.other_options.map(t),
+      };
     case "report_ready":
       return {
         ...e,
         report: {
           ...e.report,
+          title: t(e.report.title),
           summary: t(e.report.summary),
+          action: t(e.report.action),
           cause: e.report.cause && t(e.report.cause),
           timeline: e.report.timeline.map((x) => ({ ...x, text: t(x.text) })),
           ruled_out: e.report.ruled_out.map((x) => ({ ...x, cause: t(x.cause), reason: t(x.reason) })),
