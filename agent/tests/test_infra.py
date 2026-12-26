@@ -146,6 +146,18 @@ class ToolTest(unittest.TestCase):
         text = " ".join(r.summary for r in before.execute("get_pod_status", {}, SCOPE).records)
         self.assertIn("23:00:00 UTC 종료 · 조사 구간 전", text)
 
+    def test_current_oomkilled_is_marked(self):
+        """재시작을 반복하면 마지막 종료는 Error 이고 OOMKilled 는 현재 상태에만 보이기도 한다 (run-014)."""
+        item = {"metadata": {"name": "recommendation-5f7b6f54d4-pp8rd", "uid": "u"}, "status": {
+            "phase": "Running", "startTime": "2026-12-22T04:00:00Z", "containerStatuses": [{
+                "name": "r", "ready": False, "restartCount": 11,
+                "state": {"terminated": {"reason": "OOMKilled", "exitCode": 137}},
+                "lastState": {"terminated": {"reason": "Error", "exitCode": 3, "finishedAt": "2026-12-22T05:02:00Z"}}}]}}
+        tools = make_tools(down(), lambda path, params: {"items": [item]})
+        text = " ".join(r.summary for r in tools.execute("get_pod_status", {}, SCOPE).records)
+        self.assertIn("마지막 종료 Error(exit 3, 05:02:00 UTC 종료 · 조사 구간 안)", text)
+        self.assertIn("현재 terminated OOMKilled (지금 메모리 한도를 넘어 종료된 상태)", text)
+
     def test_events_by_program_name_include_deployment(self):
         def event(kind, name, reason):
             return {"metadata": {"name": f"{name}.1"}, "involvedObject": {"kind": kind, "name": name}, "reason": reason,
