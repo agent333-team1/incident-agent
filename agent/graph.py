@@ -9,7 +9,8 @@
 - 진짜 AI 가 없는 단계는 fake.py 의 가짜 내용을 보낸다. 진짜 AI 가 생기면 그 단계의 함수 안만 바꾼다.
   담당 AI 는 `agent` 단계에서 이름(service, dependency, infra)으로 나뉜다.
 - 지휘관(commander, retry 의 질문, ask 의 복구안)은 agents/commander.py 의 AI 가 정한다.
-  키가 없거나 AI 호출이 실패하면 예전 규칙과 가짜 내용으로 이어 간다.
+  키가 없으면 예전 규칙과 가짜 내용으로 이어 간다. AI 호출이 실패하면 한 번 더 부르고, 그래도 안 되면
+  진짜 담당이 조사한 경우 원인 불확실로 넘긴다 (복구안은 준비된 예시를 낸다).
 - 단계는 화면에 보낼 이벤트를 emit 으로 내보낸다. main.py 는 그 순서대로 SSE 로 보낸다.
 - 승인 대기는 interrupt 로 멈췄다가, 사람이 /approve 로 답하면 그 답으로 이어 간다.
 """
@@ -154,10 +155,15 @@ async def commander(state: State) -> Command:
     reports = [s.AgentReport(**r) for r in state["reports"]]
     retries = [s.Retry(**r) for r in state["retries"]]
     if brain.enabled():
-        decision = await brain.decide(s.Alert(**state["alert"]), reports, [s.Record(**r) for r in state["records"]],
-                                      retries, MAX_RETRIES)
-        if decision:
-            return await follow(state, decision, retries)
+        for _ in range(2):  # 시간 초과나 일시 오류가 있어 한 번 더 부른다
+            decision = await brain.decide(s.Alert(**state["alert"]), reports, [s.Record(**r) for r in state["records"]],
+                                          retries, MAX_RETRIES)
+            if decision:
+                return await follow(state, decision, retries)
+        if any(a.enabled() for a in (service, dependency, infra)):
+            # 진짜 담당이 조사했는데 준비된 예시 결론을 내면 안 된다. 담당 보고에 있는 후보를 그대로 사람에게 넘긴다
+            failed = brain.Decision("uncertain", candidates=brain.fallback_candidates(reports))
+            return await follow(state, failed, retries)
     return await rule(state, reports, retries)
 
 
@@ -222,7 +228,10 @@ async def ask(state: State) -> dict:
     round = state["round"] + 1
     event = fake.ask_approval(round)
     if state["real"]:
-        made = await brain.plan(s.Alert(**state["alert"]), s.Diagnosis(**state["diagnosis"]), state["rejected"])
+        for _ in range(2):  # 시간 초과나 일시 오류가 있어 한 번 더 부른다
+            made = await brain.plan(s.Alert(**state["alert"]), s.Diagnosis(**state["diagnosis"]), state["rejected"])
+            if made:
+                break
         if made:
             event = s.ApprovalRequested(at=now(), round=round, plan=made[0], other_options=made[1])
         else:  # 복구안을 받지 못하면 준비된 안을 낸다
