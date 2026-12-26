@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -47,6 +48,14 @@ FREE_LOOKUPS = 2  # RunBook 조회 2번(알림 서비스로, 예외 문구로)�
 
 def free_lookup(tool: str, lookups: int) -> bool:
     return tool == "search_runbook" and lookups < FREE_LOOKUPS
+
+
+def without_cards(final: FinalReport, cards: set[str]) -> FinalReport:
+    """근거 목록에서 RunBook 카드를 뺀다. 카드는 과거 사례라서 이번 장애의 근거가 아니다."""
+    def strip(items: list) -> list:
+        return [{**x, "evidence_ids": [i for i in x.get("evidence_ids") or [] if i not in cards]} if isinstance(x, dict) else x
+                for x in items]
+    return replace(final, suspects=strip(final.suspects), ruled_out=strip(final.ruled_out))
 
 
 def allowed_tools() -> set[str]:
@@ -167,7 +176,8 @@ async def investigate(
         messages.append({"role": "tool", "content": content})
 
     if final is not None:
-        report, found = build_report(final, set(known))
+        cards = {i for i, r in known.items() if r.source == "runbook"}
+        report, found = build_report(without_cards(final, cards), set(known) - cards)
         violations += found
     else:
         report = fallback_report(failure or "조사를 마치지 못했다")

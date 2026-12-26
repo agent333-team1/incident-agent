@@ -81,9 +81,9 @@ def now() -> datetime:
 
 
 def records_in(events: list[s.Event]) -> list[dict]:
-    """이벤트에 실린 기록을 모은다."""
+    """이벤트에 실린 기록을 모은다. RunBook 카드는 과거 사례라 근거가 아니어서 지휘관에게 넘기지 않는다."""
     return [r.model_dump(mode="json") for e in events if isinstance(e, (s.ToolResult, s.ExtraCheckDone))
-            for r in e.records]
+            for r in e.records if r.source != "runbook"]
 
 
 def latest(reports: list[s.AgentReport]) -> list[s.AgentReport]:
