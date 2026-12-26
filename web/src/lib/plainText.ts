@@ -167,7 +167,7 @@ export function plainResult(tool: string, summary: string, records: AgentRecord[
   if (records.length === 0) {
     if (/조회하지 못했다/.test(summary)) return "기록 저장소에서 답을 받지 못해 확인하지 못했어요";
     if (/정상이라는 뜻이 아니|결과 없음/.test(summary)) return "맞는 기록을 찾지 못했어요. 정상이라는 뜻이 아니라 확인하지 못했다는 뜻이에요";
-    return easyWords(summary);
+    return recordWords(summary);
   }
   const text =
     tool === "get_pod_status" ? serversText(records, summary)
@@ -179,14 +179,14 @@ export function plainResult(tool: string, summary: string, records: AgentRecord[
     : tool === "query_range" ? rangeText(records)
     : tool === "query_instant" && records.every((r) => r.raw.labels) ? `한 시점의 지표 값 ${records.length}개를 확인했어요`
     : null;
-  return text ?? easyWords(summary);
+  return text ?? recordWords(summary);
 }
 
 /** 근거 기록 하나를 쉬운 문장으로 */
 export function plainRecord(r: AgentRecord): string {
   const one = series(r);
   if (!one && r.raw.labels && isNum(r.raw.value)) return `한 시점의 지표 값: ${num(r.raw.value)}`;
-  return serverText(r) ?? usageText(r) ?? eventText(r) ?? traceText(r) ?? (one && `${one.what} 변화: ${seriesText(one)}`) ?? easyWords(r.summary);
+  return serverText(r) ?? usageText(r) ?? eventText(r) ?? traceText(r) ?? (one && `${one.what} 변화: ${seriesText(one)}`) ?? recordWords(r.summary);
 }
 
 // ---- AI 가 쓴 문장의 어려운 말 ----
@@ -202,6 +202,14 @@ const WORDS: [RegExp, string][] = [
   [/노드/g, "장비"],
 ];
 
+// AI 가 쓴 문장에서만 바꾸는 말. 근거 기록(로그·요청 기록 원문)은 증거라서 이 말들을 그대로 둔다
+const PROSE_WORDS: [RegExp, string][] = [
+  [/PlaceOrder/g, "주문 처리"],
+  [/Charge 요청/g, "결제 요청"],
+  [/(?<!\.)loyalty_level=gold/g, "골드 등급 고객"],
+  [/connection refused/g, "연결 거부"],
+];
+
 // 바꾼 말의 받침에 맞춰 바로 뒤의 조사를 고친다: [받침 있을 때, 없을 때]
 const JOSA: [string, string][] = [["을", "를"], ["은", "는"], ["이", "가"], ["과", "와"], ["으로", "로"]];
 
@@ -215,13 +223,22 @@ function fixJosa(word: string, after: string): string {
   return after;
 }
 
-/** 근거 번호를 빼고, 자주 나오는 전문 용어를 쉬운 말로 바꾼다 */
-export function easyWords(text: string): string {
+function replaceWords(text: string, words: [RegExp, string][]): string {
   let out = text.replace(/ ?\((?:(?:metric-query|trace|k8s|log)-[\w-]+(?:, ?)?)+\)/g, "");
-  for (const [pattern, word] of WORDS) {
+  for (const [pattern, word] of words) {
     out = out.replace(new RegExp(`${pattern.source}(으로|[을를은는이가과와로])?(?![가-힣])|${pattern.source}`, "g"), (_, josa?: string) =>
       word + (josa ? fixJosa(word, josa) : ""),
     );
   }
   return out;
+}
+
+/** AI 가 쓴 문장: 근거 번호를 빼고, 전문 용어를 쉬운 말로 바꾼다 */
+export function easyWords(text: string): string {
+  return replaceWords(text, [...WORDS, ...PROSE_WORDS]);
+}
+
+/** 근거 기록 요약: 자주 나오는 용어만 바꾸고 로그 문구는 원문 그대로 둔다 */
+function recordWords(text: string): string {
+  return replaceWords(text, WORDS);
 }

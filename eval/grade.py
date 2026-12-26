@@ -32,20 +32,25 @@ def grade_folder(folder: Path):
 
 
 def render_agents(per_agent) -> str:
-    out = ["담당 AI 점수 (1순위 의심 원인이 정답인 횟수 / 실행 횟수)"]
+    out = ["담당 AI 점수 (1순위 의심 원인이 정답인 횟수 / 해당 없음을 뺀 실행 횟수)"]
     for scenario, by_agent in sorted(per_agent.items()):
         cells = []
         for agent in AGENTS:
             js = by_agent[agent]
             ok = sum(j.verdict == "pass" for j in js)
             unknown = sum(j.verdict == "unverifiable" for j in js)
-            cells.append(f"{agent} {ok}/{len(js)}" + (f" (보고 없음 {unknown})" if unknown else ""))
+            na = sum(j.verdict == "n/a" for j in js)
+            notes = [f"보고 없음 {unknown}"] * bool(unknown) + [f"해당 없음 {na}"] * bool(na)
+            cells.append(f"{agent} {ok}/{len(js) - na}" + (f" ({', '.join(notes)})" if notes else ""))
         out.append(f"  {scenario}: " + ", ".join(cells))
     return "\n".join(out)
 
 
 def main() -> None:
-    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else runs.RUNS_DIR
+    main_for(Path(sys.argv[1]) if len(sys.argv) > 1 else runs.RUNS_DIR)
+
+
+def main_for(folder: Path) -> None:
     grades, per_agent, lines = grade_folder(folder)
     if not grades:
         print(f"{folder} 에 저장된 조사 결과가 없습니다")

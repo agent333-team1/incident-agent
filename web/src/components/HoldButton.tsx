@@ -70,12 +70,15 @@ export function HoldButton({
 }
 
 /** 승인 대기 시간이 흐르는 표시 */
-export function WaitTimer({ label = "승인 대기" }: { label?: string }) {
-  const [s, setS] = useState(0);
+/** since: 기다리기 시작한 시각. 주면 화면을 연 때가 아니라 그때부터 센다 */
+export function WaitTimer({ label = "승인 대기", since }: { label?: string; since?: string }) {
+  const [start] = useState(() => (since ? new Date(since).getTime() : Date.now()));
+  const [now, setNow] = useState(start);
   useEffect(() => {
-    const id = setInterval(() => setS((x) => x + 1), 1000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  const s = Math.max(0, Math.floor((now - start) / 1000));
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />

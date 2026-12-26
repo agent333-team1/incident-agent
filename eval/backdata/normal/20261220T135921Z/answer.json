@@ -1,0 +1,50 @@
+{
+ "scenario": "normal",
+ "description": "장애를 켜지 않은 평소 상태. 경보가 나면 거짓 경보다. 채점기(Answer)용이 아니라 백데이터 비교용.",
+ "fault": {
+  "kind": "none"
+ },
+ "culprit": null,
+ "traps": null,
+ "expect_uncertain": false,
+ "expect_no_alert": true,
+ "watch": [
+  "frontend",
+  "checkout",
+  "payment",
+  "product-catalog",
+  "cart"
+ ],
+ "fault_on_at": "2026-12-20T13:59:21Z",
+ "fault_off_at": "2026-12-20T14:09:23Z",
+ "recovered_at": "2026-12-20T14:13:54Z",
+ "peak_while_on": {
+  "frontend": {
+   "p95_ms": 42.1368
+  },
+  "checkout": {
+   "p95_ms": 4750.0
+  },
+  "payment": {
+   "p95_ms": 7.6
+  },
+  "product-catalog": {
+   "p95_ms": 44.2936
+  },
+  "cart": {
+   "p95_ms": 28.25
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "test",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency"
+  ],
+  "first_alert_after_s": 25,
+  "caught_culprit": false
+ },
+ "observed": "에러 0. checkout p95 거짓 경보(요청이 아주 적음)."
+}

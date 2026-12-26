@@ -27,6 +27,7 @@ def done(agent, *suspects):
 def test_answer_file_in_repo_loads():
     answer, data = answers.load("payment-failure")
     assert answer.culprit == "payment" and answer.traps == ("checkout",)
+    assert answer.owners == ("service", "dependency")
     assert data["flag"]["name"] == "paymentFailure"
 
 
@@ -34,6 +35,23 @@ def test_answer_file_name_must_match(tmp_path):
     (tmp_path / "a.json").write_text(json.dumps({"scenario": "b", "flag": {}, "culprit": "x"}), encoding="utf-8")
     with pytest.raises(ValueError):
         answers.load("a", tmp_path)
+
+
+def test_every_answer_file_loads():
+    """녹화 정답지는 flag 대신 fault(파드 개수 바꾸기 등)를 쓸 수 있다. 재생 채점이 모든 정답지를 읽어야 한다."""
+    for path in sorted(answers.ANSWERS_DIR.glob("*.json")):
+        if answers.read(path).get("expect_no_alert"):  # 장애 아님(normal)은 채점기용이 아니다
+            continue
+        answer, _ = answers.load(path.stem)
+        assert answer.scenario == path.stem
+
+
+def test_answer_needs_flag_or_fault(tmp_path):
+    (tmp_path / "a.json").write_text(json.dumps({"scenario": "a", "culprit": "x"}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        answers.load("a", tmp_path)
+    (tmp_path / "a.json").write_text(json.dumps({"scenario": "a", "fault": {}, "culprit": "x"}), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].culprit == "x"
 
 
 def test_service_of_reads_prefix():
@@ -60,6 +78,38 @@ def test_agent_uncertain_scenario():
     a = Answer("s2", expect_uncertain=True)
     assert check_agent([done("service", ("payment: 실패", "medium"))], a, "service").verdict == "pass"
     assert check_agent([done("service", ("payment: 실패", "high"))], a, "service").verdict == "fail"
+
+
+OWNED = Answer("s3", culprit="payment", traps=("checkout",), owners=("service", "dependency"))
+
+
+def test_agent_not_owner_with_no_suspects_is_na():
+    j = check_agent([done("infra", ("payment: 메모리 조금 오름", "low"))], OWNED, "infra")
+    assert j.verdict == "n/a"
+
+
+def test_owner_with_no_suspects_still_fails():
+    assert check_agent([done("dependency")], OWNED, "dependency").verdict == "fail"
+
+
+def test_agent_not_owner_still_fails_on_wrong_pick_and_passes_on_culprit():
+    assert check_agent([done("infra", ("checkout: CPU 급증", "medium"))], OWNED, "infra").verdict == "fail"
+    assert check_agent([done("infra", ("payment: 파드 재시작", "high"))], OWNED, "infra").verdict == "pass"
+
+
+def test_without_owners_keeps_old_rule():
+    assert check_agent([done("infra")], ANSWER, "infra").verdict == "fail"
+
+
+def test_answer_file_reads_owners(tmp_path):
+    base = {"scenario": "a", "flag": {}, "culprit": "x"}
+    (tmp_path / "a.json").write_text(json.dumps({**base, "owners": ["infra"]}), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].owners == ("infra",)
+    (tmp_path / "a.json").write_text(json.dumps(base), encoding="utf-8")
+    assert answers.load("a", tmp_path)[0].owners is None
+    (tmp_path / "a.json").write_text(json.dumps({**base, "owners": ["db"]}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        answers.load("a", tmp_path)
 
 
 def test_runs_save_and_load(tmp_path):

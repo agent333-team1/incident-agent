@@ -1,0 +1,31 @@
+{
+ "scenario": "product-catalog-failure",
+ "began_at": "2026-12-20T14:44:08Z",
+ "ended_at": "2026-12-20T15:00:14Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 78,
+  "log_total": 78,
+  "traces": {
+   "product-catalog": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "recommendation": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "checkout": {
+    "searched": 28,
+    "with_error": 0
+   }
+  },
+  "incidents": 0
+ }
+}

@@ -1,0 +1,21 @@
+{
+  "scenario": "recommendation-cache",
+  "description": "recommendation 의 캐시가 새어 점점 느려진다. 정답 근거는 백데이터를 보고 채운다.",
+  "flag": {
+    "name": "recommendationCacheFailure",
+    "on": "on",
+    "off": "off"
+  },
+  "culprit": "recommendation",
+  "traps": [
+    "frontend",
+    "frontend-proxy"
+  ],
+  "watch": [
+    "recommendation",
+    "frontend",
+    "product-catalog"
+  ],
+  "expect_uncertain": false,
+  "observed": "recommendation p95 400ms, 파드 재시작(종료 코드 3), frontend 에러율 7%."
+}

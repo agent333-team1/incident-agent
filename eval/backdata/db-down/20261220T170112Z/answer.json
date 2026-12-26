@@ -1,0 +1,64 @@
+{
+ "scenario": "db-down",
+ "description": "상품 DB(astronomy-db) 파드를 0개로 줄여 죽인다. product-catalog 가 DB 에 붙지 못해 실패한다. 정답 근거는 백데이터를 보고 채운다.",
+ "fault": {
+  "kind": "scale",
+  "namespace": "otel-demo",
+  "deployment": "astronomy-db",
+  "to": 0,
+  "back": 1
+ },
+ "culprit": "astronomy-db",
+ "traps": [
+  "product-catalog",
+  "frontend",
+  "frontend-proxy",
+  "checkout",
+  "recommendation"
+ ],
+ "expect_uncertain": false,
+ "watch": [
+  "product-catalog",
+  "frontend",
+  "checkout"
+ ],
+ "observed": "product-catalog·checkout 에러율 100%, 경보 다섯 곳 동시.",
+ "fault_on_at": "2026-12-20T17:01:12Z",
+ "fault_off_at": "2026-12-20T17:11:15Z",
+ "recovered_at": "2026-12-20T17:13:15Z",
+ "peak_while_on": {
+  "product-catalog": {
+   "error_ratio": 1.0,
+   "p95_ms": 5750.0
+  },
+  "frontend": {
+   "error_ratio": 0.3858,
+   "p95_ms": 3134.7826
+  },
+  "checkout": {
+   "p95_ms": 4775.0,
+   "error_ratio": 1.0
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "test",
+ "recording": 2,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_error_ratio",
+   "checkout span_p95_latency",
+   "flagd span_p95_latency",
+   "frontend span_error_ratio",
+   "frontend span_p95_latency",
+   "frontend-proxy span_error_ratio",
+   "frontend-proxy span_p95_latency",
+   "product-catalog span_error_ratio",
+   "product-catalog span_p95_latency",
+   "recommendation span_error_ratio",
+   "recommendation span_p95_latency"
+  ],
+  "first_alert_after_s": 101,
+  "caught_culprit": false
+ }
+}

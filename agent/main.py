@@ -88,7 +88,7 @@ class Investigation:
             if self.finished and after >= len(self.events):
                 return
             try:
-                async with asyncio.timeout(15), self.changed:
+                async with asyncio.timeout(5), self.changed:
                     await self.changed.wait_for(lambda: len(self.events) > after)
             except TimeoutError:
                 yield ": 연결 유지\n\n"

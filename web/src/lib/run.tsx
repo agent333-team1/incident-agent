@@ -12,10 +12,15 @@ import {
   startInvestigation,
   statusUrl,
 } from "./agent";
+import { localizeEvent } from "./localTime";
 
 const STORAGE_KEY = "incident-agent:run";
 
-export type Connection = "idle" | "connecting" | "open" | "done" | "lost";
+export type Connection = "idle" | "connecting" | "open" | "reconnecting" | "done" | "lost";
+
+// 브라우저가 다시 붙다가 한 번 실패하면 EventSource 는 아예 닫히고 다시 시도하지 않는다 (이슈 #44).
+// 그래서 닫히면 직접 새로 연결한다. 간격을 늘려 가며 이만큼 시도하고, 그래도 안 되면 "연결 끊김"으로 둔다.
+const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000];
 
 type RunState = {
   runId: string | null;
@@ -35,22 +40,33 @@ export function RunProvider({ children }: { children: React.ReactNode }) {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [connection, setConnection] = useState<Connection>("idle");
   const source = useRef<EventSource | null>(null);
+  const exampleAlert = useRef(false);
+
+  const retry = useRef<{ attempt: number; timer: ReturnType<typeof setTimeout> | null }>({ attempt: 0, timer: null });
+  // 다시 연결할 때 부를 open. open 이 자기 자신을 직접 부르지 않게 ref 로 건넨다
+  const reopen = useRef<(id: string) => void>(() => {});
 
   const close = () => {
     source.current?.close();
     source.current = null;
+    if (retry.current.timer) clearTimeout(retry.current.timer);
+    retry.current = { attempt: 0, timer: null };
   };
 
-  const connect = useCallback((id: string) => {
-    close();
-    setEvents([]);
-    setConnection("connecting");
+  // 연결 하나를 연다. 다시 연결할 때도 이걸 쓴다.
+  // 새 EventSource 는 서버가 처음부터 다시 보내므로, 이미 받은 이벤트는 seq 로 거른다.
+  const open = useCallback((id: string) => {
     const es = new EventSource(statusUrl(id));
     source.current = es;
-    es.onopen = () => setConnection("open");
+    es.onopen = () => {
+      retry.current.attempt = 0;
+      setConnection("open");
+    };
     es.onmessage = (m) => {
-      const event = JSON.parse(m.data) as AgentEvent;
-      // 다시 붙으면 서버가 못 받은 것부터 보내지만, 혹시 겹쳐도 seq 로 거른다
+      const raw = JSON.parse(m.data) as AgentEvent;
+      if (raw.type === "alert_received") exampleAlert.current = !!raw.example;
+      // 예시 알림의 기록은 처음부터 한국 시각이라 바꾸지 않는다
+      const event = exampleAlert.current ? raw : localizeEvent(raw);
       setEvents((prev) => (prev.length && prev[prev.length - 1].seq >= event.seq ? prev : [...prev, event]));
       if (event.type === "finished") {
         es.close();
@@ -58,14 +74,40 @@ export function RunProvider({ children }: { children: React.ReactNode }) {
       }
     };
     es.onerror = () => {
-      // CONNECTING 이면 브라우저가 알아서 다시 붙는 중이다. CLOSED 면 서버가 거절했다 (서버 재시작 등)
-      if (es.readyState === EventSource.CLOSED) {
-        setConnection((c) => (c === "done" ? c : "lost"));
-      } else {
+      // CONNECTING 이면 브라우저가 알아서 다시 붙는 중이다
+      if (es.readyState !== EventSource.CLOSED) {
         setConnection((c) => (c === "done" ? c : "connecting"));
+        return;
       }
+      // CLOSED: 브라우저는 더 시도하지 않는다. 끝난 조사가 아니면 직접 다시 연결한다
+      if (source.current !== es) return; // 이미 다른 조사로 옮겼다
+      const delay = RETRY_DELAYS_MS[retry.current.attempt];
+      if (delay === undefined) {
+        setConnection((c) => (c === "done" ? c : "lost"));
+        return;
+      }
+      retry.current.attempt += 1;
+      setConnection((c) => (c === "done" ? c : "reconnecting"));
+      retry.current.timer = setTimeout(() => {
+        retry.current.timer = null;
+        if (source.current === es) reopen.current(id);
+      }, delay);
     };
   }, []);
+
+  useEffect(() => {
+    reopen.current = open;
+  }, [open]);
+
+  const connect = useCallback(
+    (id: string) => {
+      close();
+      setEvents([]);
+      setConnection("connecting");
+      open(id);
+    },
+    [open],
+  );
 
   useEffect(() => {
     const saved = sessionStorage.getItem(STORAGE_KEY);

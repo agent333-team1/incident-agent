@@ -4,5 +4,8 @@
   "flag": {"name": "paymentFailure", "on": "50%", "off": "off"},
   "culprit": "payment",
   "traps": ["checkout"],
-  "expect_uncertain": false
+  "expect_uncertain": false,
+  "owners": ["service", "dependency"],
+  "watch": ["payment", "checkout", "frontend"],
+  "observed": "payment·checkout 에러율 40~67%, Invalid token."
 }

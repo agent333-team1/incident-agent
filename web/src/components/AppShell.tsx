@@ -26,6 +26,7 @@ const CONNECTION = {
   idle: { dot: "bg-slate-300", text: "조사 없음" },
   connecting: { dot: "bg-amber-400 animate-pulse", text: "연결 중" },
   open: { dot: "bg-emerald-500 animate-pulse", text: "받는 중" },
+  reconnecting: { dot: "bg-amber-400 animate-pulse", text: "다시 연결 중" },
   done: { dot: "bg-slate-400", text: "끝남" },
   lost: { dot: "bg-red-500", text: "연결 끊김" },
 } as const;
