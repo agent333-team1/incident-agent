@@ -9,6 +9,7 @@
     "back": 1
   },
   "culprit": "astronomy-db",
+  "aliases": ["postgresql", "postgres"],
   "traps": [
     "product-catalog",
     "frontend",
@@ -17,6 +18,7 @@
     "recommendation"
   ],
   "expect_uncertain": false,
+  "owners": ["dependency", "infra"],
   "watch": [
     "product-catalog",
     "frontend",
