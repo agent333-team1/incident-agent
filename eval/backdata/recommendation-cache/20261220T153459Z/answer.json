@@ -1,0 +1,61 @@
+{
+ "scenario": "recommendation-cache",
+ "description": "recommendation 의 캐시가 새어 점점 느려진다. 정답 근거는 백데이터를 보고 채운다.",
+ "flag": {
+  "name": "recommendationCacheFailure",
+  "on": "on",
+  "off": "off"
+ },
+ "culprit": "recommendation",
+ "traps": [
+  "frontend",
+  "frontend-proxy"
+ ],
+ "watch": [
+  "recommendation",
+  "frontend",
+  "product-catalog"
+ ],
+ "expect_uncertain": false,
+ "fault": {
+  "kind": "flag",
+  "name": "recommendationCacheFailure",
+  "on": "on",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T15:34:59Z",
+ "fault_off_at": "2026-12-20T15:45:02Z",
+ "recovered_at": "2026-12-20T15:48:02Z",
+ "peak_while_on": {
+  "recommendation": {
+   "p95_ms": 400.0
+  },
+  "frontend": {
+   "p95_ms": 91.9444,
+   "error_ratio": 0.0702
+  },
+  "product-catalog": {
+   "p95_ms": 44.8421
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "train",
+ "recording": 1,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_p95_latency",
+   "frontend span_error_ratio"
+  ],
+  "first_alert_after_s": 231,
+  "caught_culprit": false
+ },
+ "case_card": {
+  "symptom": "recommendation p95가 수 ms에서 400ms, frontend 에러율 7%. recommendation 파드가 장애 중 재시작(종료 코드 3, BackOff). 감시는 frontend, frontend-proxy 에러율만 경보.",
+  "cause": "recommendation 캐시가 새면서 느려지다 결국 재시작한다(recommendationCacheFailure).",
+  "confusable": "frontend: 에러가 보이는 곳. recommendation 자체에는 에러 로그가 거의 없다.",
+  "how_to_check": "frontend → ListRecommendations 에러 스팬, recommendation 응답 시간 증가, 쿠버네티스 재시작 횟수와 BackOff 이벤트.",
+  "resolution": "recommendationCacheFailure 플래그를 끈다."
+ },
+ "observed": "recommendation p95 400ms, 파드 재시작(종료 코드 3), frontend 에러율 7%."
+}

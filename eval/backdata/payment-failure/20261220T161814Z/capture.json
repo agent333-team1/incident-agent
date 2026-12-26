@@ -1,0 +1,26 @@
+{
+ "scenario": "payment-failure",
+ "began_at": "2026-12-20T16:16:14Z",
+ "ended_at": "2026-12-20T16:30:58Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 125,
+  "log_total": 125,
+  "traces": {
+   "payment": {
+    "searched": 32,
+    "with_error": 13
+   },
+   "checkout": {
+    "searched": 33,
+    "with_error": 13
+   },
+   "frontend": {
+    "error": "RemoteDisconnected: Remote end closed connection without response"
+   }
+  },
+  "incidents": 0
+ }
+}

@@ -1,0 +1,27 @@
+{
+ "scenario": "cart-failure",
+ "began_at": "2026-12-20T15:00:15Z",
+ "ended_at": "2026-12-20T15:19:20Z",
+ "on_minutes": 10.0,
+ "base_minutes": 2.0,
+ "recovered": true,
+ "counts": {
+  "log_hits": 83,
+  "log_total": 83,
+  "traces": {
+   "cart": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "frontend": {
+    "searched": 60,
+    "with_error": 0
+   },
+   "checkout": {
+    "searched": 26,
+    "with_error": 13
+   }
+  },
+  "incidents": 0
+ }
+}

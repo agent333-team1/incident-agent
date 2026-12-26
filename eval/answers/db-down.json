@@ -1,0 +1,26 @@
+{
+  "scenario": "db-down",
+  "description": "상품 DB(astronomy-db) 파드를 0개로 줄여 죽인다. product-catalog 가 DB 에 붙지 못해 실패한다. 정답 근거는 백데이터를 보고 채운다.",
+  "fault": {
+    "kind": "scale",
+    "namespace": "otel-demo",
+    "deployment": "astronomy-db",
+    "to": 0,
+    "back": 1
+  },
+  "culprit": "astronomy-db",
+  "traps": [
+    "product-catalog",
+    "frontend",
+    "frontend-proxy",
+    "checkout",
+    "recommendation"
+  ],
+  "expect_uncertain": false,
+  "watch": [
+    "product-catalog",
+    "frontend",
+    "checkout"
+  ],
+  "observed": "product-catalog·checkout 에러율 100%, 경보 다섯 곳 동시."
+}

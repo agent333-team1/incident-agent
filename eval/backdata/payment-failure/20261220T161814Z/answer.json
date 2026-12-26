@@ -1,0 +1,54 @@
+{
+ "scenario": "payment-failure",
+ "description": "결제 서비스가 요청 일부를 실패시킨다. 손님에게는 주문(checkout) 실패로 보인다.",
+ "flag": {
+  "name": "paymentFailure",
+  "on": "50%",
+  "off": "off"
+ },
+ "culprit": "payment",
+ "traps": [
+  "checkout"
+ ],
+ "expect_uncertain": false,
+ "watch": [
+  "payment",
+  "checkout",
+  "frontend"
+ ],
+ "fault": {
+  "kind": "flag",
+  "name": "paymentFailure",
+  "on": "50%",
+  "off": "off"
+ },
+ "fault_on_at": "2026-12-20T16:18:14Z",
+ "fault_off_at": "2026-12-20T16:28:57Z",
+ "recovered_at": "2026-12-20T16:30:58Z",
+ "peak_while_on": {
+  "frontend": {
+   "p95_ms": 43.3882
+  },
+  "payment": {
+   "p95_ms": 5.8,
+   "error_ratio": 0.75
+  },
+  "checkout": {
+   "p95_ms": 1940.0,
+   "error_ratio": 0.75
+  }
+ },
+ "watcher_fired": true,
+ "stopped_early_by_guard": false,
+ "split": "test",
+ "recording": 2,
+ "watcher": {
+  "fired_while_on": [
+   "checkout span_error_ratio",
+   "checkout span_p95_latency",
+   "payment span_error_ratio"
+  ],
+  "first_alert_after_s": 97,
+  "caught_culprit": true
+ }
+}

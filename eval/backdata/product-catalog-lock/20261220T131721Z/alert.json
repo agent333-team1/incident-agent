@@ -1,0 +1,534 @@
+{
+ "source": "incident-watcher 로그 (알림 창구는 에이전트 서버가 없어 502, 사건 기록 없음)",
+ "window": [
+  "2026-12-20T13:15:21Z",
+  "2026-12-20T13:32:24Z"
+ ],
+ "alerts": [
+  {
+   "at": "2026-12-20T13:19:14Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:19:14Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:19:44Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:19:44Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:14Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:20:14Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:20:14Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:14Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:14Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:14Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:44Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:20:44Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:44Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:44Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:20:44Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:14Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:21:14Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:14Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:14Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:14Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:14Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:44Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:21:44Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:44Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:44Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:21:44Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:14Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:22:14Z",
+   "service": "flagd",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:14Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:14Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:14Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:14Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:44Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:22:44Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:44Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:44Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:22:44Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:14Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:23:14Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:23:14Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:14Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:14Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:14Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:14Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:44Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:23:44Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:23:44Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:44Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:44Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:23:44Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:14Z",
+   "service": "frontend-proxy",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:24:14Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:24:14Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:24:14Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:14Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:14Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:14Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:44Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:24:44Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:44Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:45Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:24:45Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:15Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:25:15Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:15Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:15Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:15Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:45Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:25:45Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:45Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:45Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:25:45Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:15Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:26:15Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:15Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:15Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:15Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:45Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:26:45Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:45Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:45Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:26:45Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "checkout",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:15Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:45Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:27:45Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:27:45Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:27:45Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:45Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:45Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:27:45Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "frontend",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "frontend-proxy",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "product-catalog",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "recommendation",
+   "rule": "span_error_ratio"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "frontend",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "frontend-proxy",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "product-catalog",
+   "rule": "span_p95_latency"
+  },
+  {
+   "at": "2026-12-20T13:28:15Z",
+   "service": "recommendation",
+   "rule": "span_p95_latency"
+  }
+ ]
+}
