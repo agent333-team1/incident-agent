@@ -265,6 +265,27 @@ class Graph(unittest.IsolatedAsyncioTestCase):
         done = next(e for e in events if e.type == "analysis_done").retries[0]
         self.assertEqual((done.agent, done.answer), ("infra", "인프라 답 1"))
 
+    async def test_service_retry_uses_real_agent(self):
+        # 서비스 담당에게 다시 물으면 준비된 가짜 답이 아니라 진짜 담당이 답하고, 조회한 기록이 지휘관에게 간다
+        calls = []
+
+        async def service_run(alert, scope, write, *, round=0, question=None, prior_records=()):
+            calls.append((round, question, [r.id for r in prior_records]))
+            record = s.Record(id=f"svc-rec-{round}", source="opensearch", at=ALERT.fired_at, summary=f"서비스 기록 {round}")
+            write(s.ToolResult(at=ALERT.fired_at, agent="service", call_id=f"service-{round}", summary="x", records=[record]))
+            return s.AgentReport(agent="service", conclusion=f"서비스 답 {round}", suspects=[], ruled_out=[], unknowns=["x"]), 1
+
+        client = FakeClient(retry(agent="service", question="예외 문구가 무엇인가요?"), diagnose(), PLAN)
+        with mock.patch.object(graph.service, "enabled", return_value=True), \
+                mock.patch.object(graph.service, "run", service_run):
+            events = await self.run_graph(client, ["approved"])
+
+        self.assertEqual([c[:2] for c in calls], [(0, None), (1, "예외 문구가 무엇인가요?")])
+        self.assertIn("svc-rec-0", calls[1][2])
+        self.assertIn("서비스 기록 1", client.requests[1]["messages"][1]["content"])
+        done = next(e for e in events if e.type == "analysis_done").retries[0]
+        self.assertEqual((done.agent, done.answer), ("service", "서비스 답 1"))
+
     async def test_uncertain(self):
         answer = {"thought": "기록이 비었다", "decision": "uncertain", "diagnosis": None, "retry": None,
                   "candidates": [{"cause": "payment 오류", "support": "실패가 payment 에서 남",
