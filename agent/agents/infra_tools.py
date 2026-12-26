@@ -48,7 +48,9 @@ def points(record: s.Record) -> list[tuple[str, float]]:
 
 def with_finish_time(record: s.Record, start: datetime, end: datetime) -> s.Record:
     """파드 상태 요약의 '마지막 종료' 에 종료 시각과 조사 구간 안팎을 붙인다.
-    예: r 마지막 종료 OOMKilled(exit 137, 12:31:20 UTC 종료 · 조사 구간 안)"""
+    예: r 마지막 종료 OOMKilled(exit 137, 12:31:20 UTC 종료 · 조사 구간 안)
+    지금 종료된 상태가 OOMKilled 면 "지금" 이라고 따로 적는다. 재시작을 반복하는 파드는 마지막 종료가 Error 이고
+    OOMKilled 는 현재 상태 쪽에만 보이기도 한다 (run-014)."""
     parts = []
     for c in record.raw.get("containers") or []:
         last = c.get("last_terminated")
@@ -61,7 +63,8 @@ def with_finish_time(record: s.Record, start: datetime, end: datetime) -> s.Reco
                 when = f", {hms(t)} UTC 종료 · {where}"
             parts.append(f"{c.get('name')} 마지막 종료 {last.get('reason') or 'unknown'}(exit {last.get('exit_code')}{when})")
         if c.get("state") in ("waiting", "terminated") and c.get("state_reason"):
-            parts.append(f"{c.get('name')} 현재 {c['state']} {c['state_reason']}")
+            now = " (지금 메모리 한도를 넘어 종료된 상태)" if c["state_reason"] == "OOMKilled" else ""
+            parts.append(f"{c.get('name')} 현재 {c['state']} {c['state_reason']}{now}")
     raw = record.raw
     summary = f"{raw.get('pod')}: {raw.get('phase')}, 재시작 {raw.get('restart_count')}회" + ("; " + "; ".join(parts) if parts else "")
     return record.model_copy(update={"summary": common.clean_text(summary, 400)})

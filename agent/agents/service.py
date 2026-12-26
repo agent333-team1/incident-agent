@@ -199,8 +199,10 @@ def scope_for(alert: s.Alert, scope: s.Scope) -> s.Scope:
 
 
 async def run(alert: s.Alert, scope: s.Scope, write: Callable[[s.Event], None], *, llm: LLM | None = None,
-              toolbox: Toolbox | None = None) -> tuple[s.AgentReport, int]:
-    """graph.py 에서 부른다. 화면 이벤트는 write 로 보내고 (보고서, 도구 호출 횟수)를 돌려준다."""
+              toolbox: Toolbox | None = None, round: int = 0, question: str | None = None,
+              prior_records: Sequence[s.Record] = ()) -> tuple[s.AgentReport, int]:
+    """graph.py 에서 부른다. 화면 이벤트는 write 로 보내고 (보고서, 도구 호출 횟수)를 돌려준다.
+    재조사(round 1~2)는 지휘관의 질문과 앞 라운드까지의 기록(prior_records)을 받는다."""
 
     async def emit(event: s.Event) -> None:
         write(event)
@@ -208,5 +210,5 @@ async def run(alert: s.Alert, scope: s.Scope, write: Callable[[s.Event], None], 
     result = await investigate(alert, scope_for(alert, scope), llm or llm_openai.make_llm(),
                                toolbox or Toolbox(defaults={"namespace": os.getenv("K8S_NAMESPACE", "otel-demo")},
                                                   extra=tuple(allowed_tools() - ALLOWED_TOOLS)),
-                               emit=emit)
+                               round=round, question=question, prior_records=prior_records, emit=emit)
     return result.report, result.tool_calls
