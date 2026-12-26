@@ -8,7 +8,7 @@ const BASE = "/reports-api/runbook";
 const KEY_STORAGE = "runbook-admin-key";
 
 /** 서버가 한 번에 돌려주는 최대 카드 수 (archive.py 의 limit 상한) */
-export const LIST_LIMIT = 5;
+export const LIST_LIMIT = 100;
 
 /** 사람이 고칠 수 있는 칸 (archive.py 의 EDITABLE) */
 export const EDITABLE = ["symptom", "cause", "confusable", "how_to_check", "resolution"] as const;

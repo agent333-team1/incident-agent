@@ -79,7 +79,7 @@ export default function RunbookPage() {
     setListError("");
     setCards(found);
     const kept = keepId && found.find((c) => c.id === keepId);
-    if (kept) setSelected(kept); // 목록 밖(5장 넘음)이면 지금 보고 있는 카드를 그대로 둔다
+    if (kept) setSelected(kept); // 목록 밖(LIST_LIMIT 장 넘음)이면 지금 보고 있는 카드를 그대로 둔다
   }, []);
 
   const showListError = useCallback((e: unknown) => {
@@ -100,7 +100,18 @@ export default function RunbookPage() {
     listCards().then(showList, showListError);
   }, [showList, showListError]);
 
+  /** 수정 중이거나 추가 중인 글이 있으면, 버리기 전에 물어본다. 버려도 되면 true */
+  function mayDiscard() {
+    const before = selected ? toDraft(selected) : EMPTY_DRAFT;
+    const dirty =
+      (mode === "edit" && EDITABLE.some((f) => draft[f] !== before[f])) ||
+      (mode === "new" && (Object.keys(EMPTY_NEW) as (keyof NewDraft)[]).some((k) => newDraft[k].trim() !== ""));
+    return !dirty || window.confirm("쓰던 내용이 저장되지 않았어요. 버리고 넘어갈까요?");
+  }
+
   async function pick(card: RunbookEntry) {
+    if (card.id === selected?.id && mode === "edit") return; // 고치고 있는 카드를 다시 누르면 그대로 둔다
+    if (!mayDiscard()) return;
     setMode("view");
     setNotice(null);
     setSelected(card);
@@ -170,7 +181,8 @@ export default function RunbookPage() {
   }
 
   function startNew() {
-    if (needKey()) return;
+    if (needKey() || mode === "new") return; // 이미 추가 화면이면 쓰던 내용을 그대로 둔다
+    if (!mayDiscard()) return;
     setSelected(null);
     setNewDraft(EMPTY_NEW);
     setMode("new");
