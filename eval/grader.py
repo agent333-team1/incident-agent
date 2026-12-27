@@ -33,6 +33,8 @@ class Answer:
     owners            원인을 찾아야 할 담당 AI 이름들 (service, dependency, infra). None 이면 정하지 않은 것이다.
                       여기 없는 담당이 의심 원인 없이 보고하면 담당 AI 채점에서 n/a 로 본다 (eval/agent_grade.py).
                       원인 서비스만으로는 정할 수 없어서 따로 둔다 (예: payment 파드 0개는 원인이 payment 지만 인프라 몫)
+    aliases           culprit 과 같은 것을 가리키는 다른 이름들 (예: astronomy-db 의 postgresql). 이름 전체가 같을 때만
+                      맞다고 본다 (대소문자 무시). "db" 처럼 짧은 말이 문장에 들어 있다고 맞히지는 않는다
     """
 
     scenario: str
@@ -40,12 +42,21 @@ class Answer:
     traps: tuple[str, ...] | None = None
     expect_uncertain: bool = False
     owners: tuple[str, ...] | None = None
+    aliases: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.scenario:
             raise ValueError("scenario 가 비어 있습니다")
         if not self.expect_uncertain and not self.culprit:
             raise ValueError("원인 불확실 시나리오가 아니면 culprit(근본 원인)이 필요합니다")
+        if self.aliases and not self.culprit:
+            raise ValueError("aliases 는 culprit(근본 원인)이 있을 때만 쓸 수 있습니다")
+        if clash := [a for a in self.aliases if any(same(a, t) for t in self.traps or ())]:
+            raise ValueError(f"aliases 와 traps 에 같은 이름이 있습니다: {', '.join(clash)}")
+
+    def is_culprit(self, name: str | None) -> bool:
+        """name 이 근본 원인(culprit 이나 그 별칭)인지."""
+        return any(same(name, n) for n in (self.culprit, *self.aliases))
 
 
 @dataclass(frozen=True)
@@ -93,8 +104,9 @@ def check_root_cause(events: Sequence[s.Event], answer: Answer) -> Judgment:
         how = f"종료 결과 {finished[-1].outcome}" if finished else "종료 이벤트 없음"
         return Judgment("root_cause", "fail", f"원인을 정하지 못했다 (분석 결과 없음, {how})")
     target = done[-1].diagnosis.target
-    if same(target, answer.culprit):
-        return Judgment("root_cause", "pass", f"정답 {answer.culprit}")
+    if answer.is_culprit(target):
+        alias = "" if same(target, answer.culprit) else f" (별칭 {target})"
+        return Judgment("root_cause", "pass", f"정답 {answer.culprit}{alias}")
     return Judgment("root_cause", "fail", f"정답 {answer.culprit}, 응답 {target}")
 
 

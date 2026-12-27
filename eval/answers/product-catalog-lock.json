@@ -13,6 +13,7 @@
     "checkout"
   ],
   "expect_uncertain": false,
+  "owners": ["service", "dependency"],
   "watch": [
     "product-catalog",
     "frontend",

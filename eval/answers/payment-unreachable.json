@@ -16,5 +16,6 @@
     "frontend"
   ],
   "expect_uncertain": false,
+  "owners": ["service", "dependency"],
   "observed": "checkout 에러율 100%, dns lookup badAddress, payment 트레이스 0."
 }

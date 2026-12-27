@@ -16,5 +16,6 @@
     "checkout"
   ],
   "expect_uncertain": false,
+  "owners": ["service"],
   "observed": "cart 에러율 최대 1.5%, checkout EmptyCart 실패. 감시는 cart 경보 없음."
 }

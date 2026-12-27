@@ -39,7 +39,7 @@ def check_agent(events: Sequence[s.Event], answer: Answer, agent: str) -> Judgme
         return Judgment(key, "fail", "high/medium 의심 원인이 없다", None)
     top = picks[0]
     name = service_of(top.cause)
-    if same(name, answer.culprit):
+    if answer.is_culprit(name):
         return Judgment(key, "pass", f"{top.confidence} 로 {name} 지목 (정답)", top.confidence)
     if answer.traps and any(same(name, t) for t in answer.traps):
         return Judgment(key, "fail", f"함정 {name} 을(를) {top.confidence} 로 지목", top.confidence)

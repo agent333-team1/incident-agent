@@ -18,5 +18,6 @@
     "frontend"
   ],
   "expect_uncertain": false,
+  "owners": ["dependency", "infra"],
   "observed": "checkout 에러율 100%, connection error dial tcp, payment 파드 0개."
 }

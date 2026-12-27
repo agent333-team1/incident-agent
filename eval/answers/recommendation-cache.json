@@ -17,5 +17,6 @@
     "product-catalog"
   ],
   "expect_uncertain": false,
+  "owners": ["service", "infra"],
   "observed": "recommendation p95 400ms, 파드 재시작(종료 코드 3), frontend 에러율 7%."
 }
