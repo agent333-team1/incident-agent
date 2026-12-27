@@ -253,15 +253,30 @@ def _uncertain(thought: str, draft_candidates: list[dict[str, Any]], reports: li
     return Decision("uncertain", thought, candidates=candidates or fallback_candidates(reports), problems=problems)
 
 
+AGENT_WORDS: dict[str, s.AgentName] = {"서비스": "service", "의존성": "dependency", "인프라": "infra"}
+
+
+def _who(unknown: str, reporter: s.AgentName) -> s.AgentName:
+    """이 '확인하지 못한 것'을 물을 담당. "서비스 담당 확인 필요"처럼 다른 담당을 적었으면 그 담당, 아니면 적은 담당."""
+    if "담당" in unknown:
+        named = [(unknown.index(word), agent) for word, agent in AGENT_WORDS.items()
+                 if word in unknown and agent != reporter]
+        if named:
+            return min(named)[1]
+    return reporter
+
+
 def _fallback_retry(thought: str, reports: list[s.AgentReport], retries: list[s.Retry],
                     problems: list[str]) -> Decision:
-    """원인을 정하지 못했는데 재조사 횟수가 남았으면, 확인하지 못한 것이 남은 담당에게 그것을 묻는다."""
-    asked = {r.question for r in retries}
+    """원인을 정하지 못했는데 재조사 횟수가 남았으면, 확인하지 못한 것을 답할 수 있는 담당에게 묻는다.
+    같은 담당에게 두 번 묻지 않는다. 말만 바뀐 같은 답이 돌아와 횟수만 쓰기 때문이다 (#59, run-011)."""
+    asked = {r.agent for r in retries}
     for report in reversed(_latest(reports)):
         for unknown in report.unknowns:
-            question = f"기록으로 확인해 주세요: {unknown}"
-            if question not in asked:
-                return Decision("retry", thought, retry_agent=report.agent, question=question, problems=problems)
+            agent = _who(unknown, report.agent)
+            if agent not in asked and not unknown.startswith("[검증 실패]"):
+                return Decision("retry", thought, retry_agent=agent, question=f"기록으로 확인해 주세요: {unknown}",
+                                problems=problems)
     return _uncertain(thought, [], reports, problems)
 
 
