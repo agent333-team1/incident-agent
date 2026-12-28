@@ -99,6 +99,23 @@ class CheckDecision(unittest.TestCase):
         self.assertEqual(d.retry_agent, "dependency")
         self.assertIn("payment 실패 이유", d.question)
 
+    def timeline_with_symptom_at(self, at):
+        return [
+            {"at": at, "text": "checkout 이 payment 를 부름", "role": "symptom", "evidence_id": fake.ERR.id},
+            {"at": "2026-12-17T14:05:00.020+09:00", "text": "payment 거절 로그", "role": "cause",
+             "evidence_id": fake.PAYLOG.id},
+        ]
+
+    def test_caller_span_starting_just_before_cause_is_same_time(self):
+        # 부른 쪽 요청 기록이 20밀리초 먼저 시작됐다고 순서가 틀린 것은 아니다 (#49, 결제 실패가 원인 불확실로 끝남)
+        d = check(diagnose(timeline=self.timeline_with_symptom_at("2026-12-17T14:05:00+09:00")))
+        self.assertEqual(d.kind, "diagnose")
+
+    def test_symptom_seconds_before_cause_is_rejected(self):
+        d = check(diagnose(timeline=self.timeline_with_symptom_at("2026-12-17T14:04:58+09:00")))
+        self.assertEqual(d.kind, "retry")
+        self.assertIn("원인이 증상보다 먼저 나타나지 않아 원인으로 정하지 않음", d.problems)
+
     def test_unrelated_records_do_not_count(self):
         # 진짜 AI 가 실제로 낸 답: 관계없다고 한 Kafka·CPU 기록으로 근거 개수를 채웠다
         timeline = [

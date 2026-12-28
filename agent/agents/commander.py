@@ -16,7 +16,7 @@ import json
 import logging
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -27,6 +27,8 @@ log = logging.getLogger("commander")
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 TIMEOUT = float(os.getenv("COMMANDER_TIMEOUT", "60"))  # AI 한 번 기다리는 최대 초
 AGENTS: tuple[s.AgentName, ...] = ("service", "dependency", "infra")
+# 부른 쪽 요청 기록은 불린 쪽 오류보다 늘 몇 밀리초 먼저 시작된다. 이 안의 차이는 동시에 일어난 것으로 본다
+SAME_TIME = timedelta(seconds=1)
 CHECK_NAMES = ("원인에 근거 2개 이상", "시간 순서가 맞음", "함정 후보를 근거로 뺌", "근거 기록 ID가 실제로 있음")
 
 
@@ -329,7 +331,7 @@ def check_diagnosis(draft: dict[str, Any], alert: s.Alert, ids: set[str], proble
 
     causes = [x.at for x in timeline if x.role == "cause"]
     symptoms = [x.at for x in timeline if x.role == "symptom"]
-    in_order = bool(causes) and min(causes) <= min(symptoms)
+    in_order = bool(causes) and min(causes) <= min(symptoms) + SAME_TIME
     checks = dict(zip(CHECK_NAMES, (len(evidence) >= 2, in_order, bool(ruled_out), not made_up)))
 
     # 근거가 2개가 안 되거나 원인이 증상보다 늦으면 원인으로 정하지 않는다 (common.md 의 high 기준)
