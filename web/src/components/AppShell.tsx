@@ -45,6 +45,8 @@ function RunBadge() {
 function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const inHistory = pathname.startsWith("/history");
+  const inRunbook = pathname.startsWith("/runbook");
+  const inFlow = !inHistory && !inRunbook; // 장애 처리 단계 화면 (위에 단계 줄을 보여 준다)
   const current = STEPS.findIndex((s) =>
     s.href === "/" ? pathname === "/" : pathname.startsWith(s.href),
   );
@@ -67,9 +69,9 @@ function Shell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/"
                 className={`py-[18px] transition-colors ${
-                  inHistory
-                    ? "text-slate-500 hover:text-slate-900"
-                    : "border-b-2 border-slate-900 font-semibold"
+                  inFlow
+                    ? "border-b-2 border-slate-900 font-semibold"
+                    : "text-slate-500 hover:text-slate-900"
                 }`}
               >
                 장애 처리
@@ -84,11 +86,21 @@ function Shell({ children }: { children: React.ReactNode }) {
               >
                 과거 장애 기록
               </Link>
+              <Link
+                href="/runbook"
+                className={`py-[18px] transition-colors ${
+                  inRunbook
+                    ? "border-b-2 border-slate-900 font-semibold"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                RunBook
+              </Link>
             </nav>
             <span className="text-slate-500">승인 담당 · [온콜 담당자]</span>
           </div>
         </div>
-        {!inHistory && (
+        {inFlow && (
           <div className="border-t border-slate-100">
             <ol className="mx-auto flex max-w-[1180px] items-center overflow-x-auto px-8 py-3">
               {STEPS.map((s, i) => {
