@@ -126,3 +126,39 @@ def test_no_high_suspect_never_leaves_unknowns_empty():
     result, _ = run(scripted(ToolRequest("t", "search_traces", {"service": "checkout"}),
                              ToolRequest("t2", "get_trace", {"trace_id": "ab"}), GOOD))
     assert result.report.unknowns == []
+
+
+def test_two_runbook_lookups_are_free_and_call_ids_unique(monkeypatch):
+    """기록 확인 5번을 다 써도 RunBook 두 번째 조회(예외 문구로)는 된다. 세 번째는 막힌다."""
+    monkeypatch.setenv("RUNBOOK_URL", "http://archive/reports/api/runbook")
+    look = [ToolRequest("r", "search_runbook", {"service": x}) for x in ("checkout", "product-catalog", "payment")]
+    logs = [ToolRequest(f"t{i}", "get_logs", {"service": "checkout", "keyword": str(i)}) for i in range(5)]
+    result, box = run(scripted(look[0], *logs, look[1], look[2], GOOD))
+    assert box.ran == ["search_runbook"] + ["get_logs"] * 5 + ["search_runbook"]
+    ids = [e.call_id for e in result.events if e.type == "tool_call"]
+    assert len(ids) == len(set(ids)) == 7
+
+
+def test_runbook_card_is_never_evidence(monkeypatch):
+    """RunBook 카드는 힌트다. 근거 목록에서 빠지고, 카드만 댄 의심은 확신을 받지 못하고, 지휘관에게 가는 기록에도 없다."""
+    import graph
+    monkeypatch.setenv("RUNBOOK_URL", "http://archive/reports/api/runbook")
+
+    class Box(FakeToolbox):
+        def execute(self, name, args, scope):
+            if name == "search_runbook":
+                card = s.Record(id="runbook-rb-payment-1", source="runbook", at=T, summary="원인: payment")
+                return common.ToolOutput(status="ok", summary="1건", records=[card])
+            return super().execute(name, args, scope)
+
+    steps = (ToolRequest("r", "search_runbook", {"service": "checkout"}), ToolRequest("a", "search_traces", {}),
+             ToolRequest("b", "get_trace", {"trace_id": "x"}))
+    report = FinalReport(conclusion="RunBook rb-payment-1 와 같은 유형", suspects=[
+        {"cause": "payment: 거절", "confidence": "high", "evidence_ids": ["runbook-rb-payment-1", "trace-1", "span-pay-1"]},
+        {"cause": "cart: 카드만 봄", "confidence": "high", "evidence_ids": ["runbook-rb-payment-1"]}])
+    result, _ = run(scripted(*steps, report), Box())
+    assert [(x.cause, x.confidence, x.evidence_ids) for x in result.report.suspects] == [
+        ("payment: 거절", "high", ["trace-1", "span-pay-1"])]
+    assert not any(FABRICATED_MARK in u for u in result.report.unknowns)
+    assert [r["id"] for r in graph.records_in(result.events)] == ["trace-1", "span-pay-1"]
+    assert any(r.id == "runbook-rb-payment-1" for e in result.events if e.type == "tool_result" for r in e.records)  # 화면에는 남는다

@@ -83,7 +83,7 @@ const kst = at => at ? new Date(at).toLocaleString('ko-KR', {timeZone: 'Asia/Seo
 const AGENT = {service: '서비스 담당', dependency: '의존성 담당', infra: '인프라 담당', extra: '추가 확인'};
 const OUTCOME = {recovered: '복구됨', manual: '사람에게 넘김', uncertain: '원인 불확실', failed: '실패'};
 const STATUS = {running: '조사 중', waiting_approval: '승인 대기', finished: '끝남'};
-const GRADE = {root_cause: '근본 원인', trap: '함정 회피', evidence: '근거 검증', approval_order: '승인 순서', uncertain: '원인 불확실', approval_time: '승인 요청 시간', real_recovery: '실제 조치'};
+const GRADE = {root_cause: '근본 원인', trap: '함정 회피', evidence: '근거 검증', approval_order: '승인 순서', uncertain: '원인 불확실', approval_time: '승인 요청 시간', real_recovery: '실제 조치', runbook: 'RunBook 참고'};
 
 function gradeCell(g) {
   if (!g) return '<span class="note">정답지 없음</span>';
@@ -165,7 +165,7 @@ async function detail(key) {
   const HOW = {root_cause: 'AI 가 고른 원인 프로그램이 정답지의 원인과 같은가', trap: '증상만 보인 곳(함정)을 원인으로 고르지 않았는가',
     evidence: '근거로 댄 기록이 실제로 조회한 결과 안에 있는가 (지어낸 근거가 없는가)', approval_order: '원인 판단 → 승인 요청 → 승인 → 복구 확인 순서를 지켰는가',
     uncertain: '정답이 "원인 불확실"인 장애에서 억지로 원인을 정하지 않았는가', approval_time: '알림부터 승인 요청까지 걸린 시간',
-    real_recovery: '승인한 조치를 실제로 실행했는가'};
+    real_recovery: '승인한 조치를 실제로 실행했는가', runbook: '서비스 AI 가 과거 사례 카드(RunBook)를 읽고 조사했는가'};
   const scored = g ? Object.values(g).filter(v => v.verdict === 'pass' || v.verdict === 'fail') : [];
   const passN = scored.filter(v => v.verdict === 'pass').length;
   const VERD = {pass: '통과', fail: '실패', unverifiable: '판정 안 함', 'n/a': '해당 없음'};

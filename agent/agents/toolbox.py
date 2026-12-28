@@ -10,13 +10,13 @@
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 import schemas as s
-from tools import common, jaeger, kubernetes, opensearch, prometheus
+from tools import common, jaeger, kubernetes, opensearch, prometheus, runbook
 
 PARAM_TYPES = {"string": str, "integer": int, "boolean": bool, "array": list}
 MIN_STEP_SECONDS = 15
@@ -58,10 +58,13 @@ def default_step(start: datetime, end: datetime) -> int:
 
 
 class Toolbox:
-    def __init__(self, *, defaults: Mapping[str, str] | None = None, fetchers: Mapping[str, Callable] | None = None):
+    def __init__(self, *, defaults: Mapping[str, str] | None = None, fetchers: Mapping[str, Callable] | None = None,
+                 extra: Sequence[str] = ()):
+        """extra: 기본으로는 빠져 있는 도구 중 더 줄 것 (지금은 search_runbook 하나. 서비스 담당만 받는다)."""
         self.defaults = dict(defaults or {})
         self.fetchers = dict(fetchers or {})
         self.tools = {tool.name: tool for tool in TOOLS}
+        self.tools |= {tool.name: tool for tool in EXTRA_TOOLS if tool.name in extra}
 
     def fetcher(self, name: str) -> Callable | None:
         return self.fetchers.get(name)
@@ -155,6 +158,11 @@ def run_get_pod_status(box: Toolbox, a: dict[str, Any], scope: s.Scope) -> commo
     return kubernetes.get_pod_status(namespace(box, a), a.get("pod"), fetch=box.fetcher("kubernetes"))
 
 
+def run_search_runbook(box: Toolbox, a: dict[str, Any], scope: s.Scope) -> common.ToolOutput:
+    return runbook.search_runbook(a.get("service"), a.get("keyword"), a.get("limit") or runbook.DEFAULT_LIMIT,
+                                  fetch=box.fetcher("runbook"))
+
+
 TIME = "UTC 시각(예: 2026-12-18T22:15:00Z). 생략하면 조사 범위"
 TOOLS = [
     Tool("get_logs", "서비스 하나의 로그를 조회한다 (OpenSearch). 최근 것부터 최대 100건", {
@@ -183,4 +191,11 @@ TOOLS = [
     Tool("get_pod_status", "파드의 현재 상태(재시작 횟수, 마지막 종료 이유)를 본다 (쿠버네티스)", {
         "namespace": Param("string", "네임스페이스. 생략하면 기본값"), "pod": Param("string", "파드 이름. 생략하면 전체"),
     }, run_get_pod_status),
+]
+EXTRA_TOOLS = [
+    Tool("search_runbook", "비슷한 과거 장애 사례 카드(증상, 원인, 확인 방법, 조치)를 찾는다 (RunBook). "
+         "힌트일 뿐 근거가 아니다. 카드가 말하는 확인 방법을 실제 로그·트레이스·지표로 확인해야 한다", {
+        "service": Param("string", "경보가 온 서비스나 의심 서비스 이름. 생략하면 전체"),
+        "keyword": Param("string", "증상이나 오류 문구 (예: Invalid token)"), "limit": Param("integer", "최대 카드 수 (1~5, 기본 5)"),
+    }, run_search_runbook),
 ]
